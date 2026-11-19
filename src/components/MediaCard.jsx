@@ -51,13 +51,13 @@ export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
           className="absolute inset-x-0 bottom-0 z-0 h-2/3 bg-gradient-to-t from-black/80 to-transparent"
         />
         <span className="relative z-10 ml-2.5 mt-3 text-[7px] font-bold tracking-[1.6px] text-white/85">
-          AULA PICTURES
+          AULA BOOKSHELF
         </span>
         <button
           aria-label={
             item.watchNext
-              ? `Remove ${item.title} from Watch next`
-              : `Add ${item.title} to Watch next`
+              ? `Remove ${item.title} from Reading list`
+              : `Add ${item.title} to Reading list`
           }
           aria-pressed={item.watchNext}
           className={`absolute right-2 top-0 z-20 cursor-pointer rounded-b-md px-1.5 py-2 transition-colors ${
@@ -66,7 +66,7 @@ export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
               : "bg-black/45 text-white/75 hover:bg-black/65 hover:text-white"
           }`}
           onClick={() => onToggleWatchNext?.(item.id)}
-          title={item.watchNext ? "In Watch next" : "Add to Watch next"}
+          title={item.watchNext ? "In Reading list" : "Add to Reading list"}
           type="button"
         >
           <WatchIcon className="size-4" />
@@ -97,7 +97,7 @@ export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
             aria-label={`Delete ${item.title}`}
             className="shrink-0 rounded px-1.5 py-0.5 text-xs text-stone-400 opacity-0 transition-opacity hover:bg-rose-100 hover:text-rose-700 focus-visible:opacity-100 group-hover:opacity-100"
             onClick={() => onRemove(item.id)}
-            title="Remove from collection"
+            title="Remove from bookshelf"
             type="button"
           >
             ×

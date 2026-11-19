@@ -4,7 +4,7 @@ import BrandMark from "./BrandMark.jsx";
 import MediaCard, { ART_OPTIONS } from "./MediaCard.jsx";
 import { SearchIcon } from "./Icons.jsx";
 
-const STORAGE_KEY = "aula.mediaItems.v1";
+const STORAGE_KEY = "aula.bookHistory.v1";
 
 function loadStoredItems() {
   try {
@@ -145,10 +145,10 @@ export default function Dashboard({ webId, onLogout }) {
           <SearchIcon className="size-[19px] shrink-0" />
           <input
             ref={searchRef}
-            aria-label="Search your collection"
+            aria-label="Search your book history"
             className="min-w-0 flex-1 bg-transparent py-2 text-sm text-stone-800 outline-none placeholder:text-stone-400"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={'Press "s" to start searching'}
+            placeholder={'Press "s" to search books'}
             type="search"
             value={query}
           />
@@ -174,7 +174,7 @@ export default function Dashboard({ webId, onLogout }) {
             }
             type="button"
           >
-            {view === "watch" ? "My Collection" : "Watch next"}
+            {view === "watch" ? "Book History" : "Reading List"}
           </button>
           <div className="relative">
             <button
@@ -213,11 +213,11 @@ export default function Dashboard({ webId, onLogout }) {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="m-0 text-xl font-medium tracking-tight text-stone-900" id="dashboard-title">
-              {view === "watch" ? "Watch next:" : "My Collection"}
+              {view === "watch" ? "Reading List:" : "Book History"}
             </h1>
             <p className="mb-0 mt-1 text-[11px] text-stone-400">
               {visibleItems.length}{" "}
-              {visibleItems.length === 1 ? "title" : "titles"}
+              {visibleItems.length === 1 ? "book" : "books"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -236,14 +236,14 @@ export default function Dashboard({ webId, onLogout }) {
               </select>
             </label>
             <label>
-              <span className="sr-only">Sort titles</span>
+              <span className="sr-only">Sort books</span>
               <select
                 className="max-w-[190px] cursor-pointer border-0 bg-transparent py-2 pl-2 pr-1 text-[13px] text-stone-800 outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
                 onChange={(event) => setSortBy(event.target.value)}
                 value={sortBy}
               >
-                <option value="recent">Most recent first</option>
-                <option value="title">Title A–Z</option>
+                <option value="recent">Most recently read</option>
+                <option value="title">Book title A–Z</option>
               </select>
             </label>
             <button
@@ -251,7 +251,7 @@ export default function Dashboard({ webId, onLogout }) {
               onClick={() => setShowAddModal(true)}
               type="button"
             >
-              + Add title
+              + Add book
             </button>
           </div>
         </div>
@@ -270,10 +270,10 @@ export default function Dashboard({ webId, onLogout }) {
         ) : (
           <p className="px-3 py-10 text-center text-sm text-stone-500">
             {query.trim()
-              ? `No titles match “${query}”. Try a different search.`
+              ? `No books match “${query}”. Try a different search.`
               : view === "watch"
-                ? "Nothing in Watch next yet. Switch to My Collection or add a title."
-                : "No titles in your collection yet."}
+                ? "Nothing in your Reading List yet. Switch to Book History or add a book."
+                : "No books in your history yet."}
           </p>
         )}
       </section>
@@ -297,7 +297,7 @@ export default function Dashboard({ webId, onLogout }) {
                 className="m-0 text-base font-semibold text-stone-900"
                 id="add-title-heading"
               >
-                Add title
+                Add book
               </h2>
               <button
                 aria-label="Close modal"
@@ -312,13 +312,13 @@ export default function Dashboard({ webId, onLogout }) {
             <div className="space-y-3">
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-stone-700">
-                  Title
+                  Book title
                 </span>
                 <input
                   autoFocus
                   className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-900 outline-none focus:border-rose-400"
                   onChange={(event) => setNewTitle(event.target.value)}
-                  placeholder="e.g. Solaris"
+                  placeholder="e.g. Negeri 5 Menara"
                   required
                   type="text"
                   value={newTitle}
@@ -346,7 +346,7 @@ export default function Dashboard({ webId, onLogout }) {
                   <input
                     className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm uppercase text-stone-900 outline-none focus:border-rose-400"
                     onChange={(event) => setNewGenre(event.target.value)}
-                    placeholder="SCI-FI"
+                    placeholder="FICTION"
                     type="text"
                     value={newGenre}
                   />
@@ -355,7 +355,7 @@ export default function Dashboard({ webId, onLogout }) {
 
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-stone-700">
-                  Poster style
+                  Cover style
                 </span>
                 <select
                   className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm capitalize text-stone-900 outline-none focus:border-rose-400"
@@ -377,7 +377,7 @@ export default function Dashboard({ webId, onLogout }) {
                   onChange={(event) => setNewWatchNext(event.target.checked)}
                   type="checkbox"
                 />
-                Add to Watch next
+                Add to Reading List
               </label>
             </div>
 
@@ -393,7 +393,7 @@ export default function Dashboard({ webId, onLogout }) {
                 className="rounded-lg bg-[#e85c5c] px-4 py-2 text-xs font-semibold text-white hover:bg-rose-600"
                 type="submit"
               >
-                Save title
+                Save book
               </button>
             </div>
           </form>
