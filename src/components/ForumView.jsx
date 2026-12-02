@@ -73,17 +73,20 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
     [books],
   );
 
+  const isbnFilteredForums = useMemo(
+    () =>
+      isbnSearchResult
+        ? forums.filter(
+            (forum) =>
+              forum.workId?.toUpperCase() ===
+              isbnSearchResult.book.workId.toUpperCase(),
+          )
+        : forums,
+    [forums, isbnSearchResult],
+  );
   const visibleForums = useMemo(() => {
-    const baseList = isbnSearchResult
-      ? forums.filter(
-          (forum) =>
-            forum.workId?.toUpperCase() ===
-            isbnSearchResult.book.workId.toUpperCase(),
-        )
-      : forums;
-
     const q = textFilter.trim().toLowerCase();
-    return baseList.filter((forum) => {
+    return isbnFilteredForums.filter((forum) => {
       if (activeTab === "followed" && !forum.followed) {
         return false;
       }
@@ -101,8 +104,12 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(q));
     });
-  }, [activeTab, currentWebId, forums, isbnSearchResult, textFilter]);
-  const createdForumCount = forums.filter(
+  }, [activeTab, currentWebId, isbnFilteredForums, textFilter]);
+  const allForumCount = isbnFilteredForums.length;
+  const visibleFollowedCount = isbnSearchResult
+    ? isbnFilteredForums.filter((forum) => forum.followed).length
+    : followedCount;
+  const createdForumCount = isbnFilteredForums.filter(
     (forum) => forum.creatorWebId === currentWebId,
   ).length;
 
@@ -331,13 +338,13 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                 <Plus className="size-3" />
                 <span>Buat Forum Buku Ini</span>
               </button>
-              <button
+              {/* <button
                 className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 hover:bg-stone-50"
                 onClick={handleResetIsbnSearch}
                 type="button"
               >
                 Tampilkan Semua
-              </button>
+              </button> */}
             </div>
           </div>
         )}
@@ -355,7 +362,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
             onClick={() => setActiveTab("all")}
             type="button"
           >
-            Semua Forum ({forums.length})
+            Semua Forum ({allForumCount})
           </button>
           <button
             className={`rounded-md px-3 py-1.5 transition ${
@@ -366,7 +373,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
             onClick={() => setActiveTab("followed")}
             type="button"
           >
-            Forum yang Diikuti ({followedCount})
+            Forum yang Diikuti ({visibleFollowedCount})
           </button>
           <button
             className={`rounded-md px-3 py-1.5 transition ${
