@@ -194,17 +194,7 @@ export default function PeopleView({
                 <Users className="size-3.5" />
                 <span>Mengikuti ({followedPeople.length})</span>
               </h2>
-              {followsDocUrl && (
-                <a
-                  className="inline-flex items-center gap-1 font-mono text-[10px] text-rose-700 underline underline-offset-2"
-                  href={followsDocUrl}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  <span>people.ttl</span>
-                  <ExternalLink className="size-2.5" />
-                </a>
-              )}
+
             </div>
 
             {followedPeople.length === 0 ? (

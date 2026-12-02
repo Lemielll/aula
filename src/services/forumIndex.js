@@ -49,26 +49,6 @@ export async function registerForumInIndex(forumEntry, fetchImpl = fetch) {
   return parseJsonResponse(response);
 }
 
-export async function postCommentToIndex(
-  forumUri,
-  comment,
-  fetchImpl = fetch,
-) {
-  const response = await fetchImpl(FORUM_INDEX_ENDPOINT, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({
-      action: "comment",
-      forumUri,
-      comment,
-    }),
-  });
-  return parseJsonResponse(response);
-}
-
 export async function searchForumsByIsbn(
   isbnInput,
   { openLibraryFetch = fetch, indexFetch = fetch } = {},

@@ -17,7 +17,7 @@ function jsonResponse(data, status = 200) {
   });
 }
 
-test("forum index store registers WorkID -> forumUri mapping, filters by WorkID, and stores comments", async () => {
+test("forum index stores and filters WorkID -> forumUri mappings", async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "aula-index-"));
   const filePath = path.join(tempDir, "forum-index.json");
   const store = createForumIndexStore({
@@ -54,17 +54,6 @@ test("forum index store registers WorkID -> forumUri mapping, filters by WorkID,
     match.forums[0].forumUri,
     "https://alice.example/aula/forums/fox-1.ttl",
   );
-
-  const commentRes = await store.addComment(
-    "https://alice.example/aula/forums/fox-1.ttl",
-    {
-      id: "c-1",
-      authorWebId: "https://bob.example/profile/card#me",
-      content: "Hello from Bob!",
-    },
-  );
-  assert.equal(commentRes.forum.comments.length, 1);
-  assert.equal(commentRes.forum.comments[0].content, "Hello from Bob!");
 
   await fs.rm(tempDir, { recursive: true, force: true });
 });

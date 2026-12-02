@@ -1,12 +1,15 @@
 import {
+  addBoolean,
   addStringNoLocale,
   addUrl,
   buildThing,
   createSolidDataset,
   createThing,
+  deleteSolidDataset,
   FetchError,
   getPodUrlAll,
   getSolidDataset,
+  getBoolean,
   getStringNoLocale,
   getThing,
   getThingAll,
@@ -14,6 +17,7 @@ import {
   getUrlAll,
   removeThing,
   saveSolidDatasetAt,
+  setBoolean,
   setThing,
   universalAccess,
 } from "@inrupt/solid-client";
@@ -26,7 +30,11 @@ const AULA_VOCAB = "https://github.com/Lemielll/aula/vocab#";
 const predicates = {
   forumType: `${AULA_VOCAB}Forum`,
   commentType: `${AULA_VOCAB}ForumComment`,
+  commentReferenceType: `${AULA_VOCAB}ForumCommentReference`,
   followType: `${AULA_VOCAB}FollowedForum`,
+  closed: `${AULA_VOCAB}closed`,
+  commentUri: `${AULA_VOCAB}commentUri`,
+  inReplyTo: `${AULA_VOCAB}inReplyTo`,
   id: `${AULA_VOCAB}id`,
   slug: `${AULA_VOCAB}slug`,
   workId: `${AULA_VOCAB}workId`,
@@ -83,9 +91,73 @@ function createCommentThing(comment) {
   return thing.build();
 }
 
+function createCommentReferenceThing(reference) {
+  let thing = buildThing(
+    createThing({
+      name: `comment-reference-${encodeURIComponent(reference.id)}`,
+    }),
+  )
+    .addUrl(RDF_TYPE, predicates.commentReferenceType)
+    .addStringNoLocale(predicates.id, reference.id)
+    .addUrl(predicates.commentUri, reference.commentUri)
+    .addStringNoLocale(
+      predicates.dateCreated,
+      reference.createdAt || new Date().toISOString(),
+    );
+
+  if (reference.authorWebId) {
+    thing = thing.addUrl(predicates.authorWebId, reference.authorWebId);
+  }
+  return thing.build();
+}
+
+export function readCommentFromDataset(dataset, commentUri = "") {
+  const things = getThingAll(dataset);
+  const commentThing =
+    (commentUri ? getThing(dataset, `${commentUri}#comment`) : null) ||
+    things.find((thing) =>
+      getUrlAll(thing, RDF_TYPE).includes(predicates.commentType),
+    );
+
+  if (!commentThing) {
+    return null;
+  }
+
+  const content = getStringNoLocale(commentThing, predicates.text);
+  if (!content) {
+    return null;
+  }
+
+  return {
+    id: getStringNoLocale(commentThing, predicates.id) || commentUri,
+    commentUri,
+    forumUri: getUrl(commentThing, predicates.inReplyTo) || "",
+    authorWebId: getUrl(commentThing, predicates.authorWebId) || "",
+    content,
+    createdAt: getStringNoLocale(commentThing, predicates.dateCreated) || "",
+  };
+}
+
+export function createCommentDataset(comment, forumUri) {
+  const commentThing = createCommentThing(comment);
+  const withForumLink = addUrl(commentThing, predicates.inReplyTo, forumUri);
+  return setThing(createSolidDataset(), withForumLink);
+}
+
+async function removeCommentResource(commentUri, fetchImpl) {
+  try {
+    await deleteSolidDataset(commentUri, { fetch: fetchImpl });
+  } catch (error) {
+    if (!(error instanceof FetchError) || error.statusCode !== 404) {
+      throw error;
+    }
+  }
+}
+
 export function createForumDataset(forum) {
   let forumThing = buildThing(createThing({ name: "forum" }))
     .addUrl(RDF_TYPE, predicates.forumType)
+    .addBoolean(predicates.closed, forum.closed === true)
     .addStringNoLocale(predicates.name, forum.title)
     .addStringNoLocale(
       predicates.dateCreated,
@@ -132,6 +204,9 @@ export function createForumDataset(forum) {
   for (const comment of forum.comments || []) {
     dataset = setThing(dataset, createCommentThing(comment));
   }
+  for (const reference of forum.commentRefs || []) {
+    dataset = setThing(dataset, createCommentReferenceThing(reference));
+  }
   return dataset;
 }
 
@@ -160,6 +235,18 @@ export function readForumFromDataset(dataset, forumUri = "") {
     .filter((comment) => comment.content)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
+  const commentRefs = things
+    .filter((thing) =>
+      getUrlAll(thing, RDF_TYPE).includes(predicates.commentReferenceType),
+    )
+    .map((thing) => ({
+      id: getStringNoLocale(thing, predicates.id) || "",
+      commentUri: getUrl(thing, predicates.commentUri) || "",
+      authorWebId: getUrl(thing, predicates.authorWebId) || "",
+      createdAt: getStringNoLocale(thing, predicates.dateCreated) || "",
+    }))
+    .filter((reference) => reference.id && reference.commentUri);
+
   return {
     forumUri,
     slug: getStringNoLocale(forumThing, predicates.slug) || "",
@@ -171,12 +258,19 @@ export function readForumFromDataset(dataset, forumUri = "") {
     bookCoverUrl: getUrl(forumThing, predicates.bookCover) || null,
     creatorWebId: getUrl(forumThing, predicates.creatorWebId) || "",
     createdAt: getStringNoLocale(forumThing, predicates.dateCreated) || "",
+    closed: getBoolean(forumThing, predicates.closed) ?? false,
     comments,
+    commentRefs,
+    unavailableCommentCount: 0,
   };
 }
 
 export async function resolvePrimaryPodUrl(webId, fetch) {
-  const podUrls = await getPodUrlAll(webId, { fetch });
+  const webIdProfile = await getSolidDataset(webId, { fetch });
+  const podUrls = await getPodUrlAll(webId, {
+    fetch,
+    webIdProfile,
+  });
   const podUrl = podUrls[0];
   if (!podUrl) {
     throw new Error("No Solid Pod is linked to this WebID.");
@@ -202,39 +296,278 @@ export async function createForumOnPod(webId, forumInput, fetch) {
     bookCoverUrl: forumInput.bookCoverUrl || null,
     creatorWebId: webId,
     createdAt: new Date().toISOString(),
+    closed: false,
     comments: [],
+    commentRefs: [],
   };
 
   await saveSolidDatasetAt(forumUri, createForumDataset(forum), { fetch });
 
-  let publicAccessConfigured = false;
   try {
     await universalAccess.setPublicAccess(
       forumUri,
-      { read: true, append: true },
+      { read: true, append: true, write: false, control: false },
       { fetch },
     );
-    publicAccessConfigured = true;
-  } catch {
-    // Some Solid providers restrict programmatic ACL changes; forum still remains stored on creator's Pod.
+  } catch (error) {
+    try {
+      await deleteSolidDataset(forumUri, { fetch });
+    } catch (cleanupError) {
+      const cleanupMessage =
+        cleanupError instanceof Error
+          ? cleanupError.message
+          : "Unknown cleanup error.";
+      throw new Error(
+        `Could not configure public forum access, and the forum resource could not be removed: ${cleanupMessage}`,
+      );
+    }
+    throw new Error(
+      `Could not configure public read and append access for the forum: ${
+        error instanceof Error ? error.message : "Unknown access-control error."
+      }`,
+    );
   }
 
-  return { forumUri, forum, publicAccessConfigured };
+  return { forumUri, forum, publicAccessConfigured: true };
 }
 
-export async function fetchForumFromPod(forumUri, fetchImpl = fetch) {
+export async function fetchForumFromPod(
+  forumUri,
+  fetchImpl = fetch,
+  publicFetch = fetch,
+) {
   const dataset = await getSolidDataset(forumUri, { fetch: fetchImpl });
-  return readForumFromDataset(dataset, forumUri);
+  const forum = readForumFromDataset(dataset, forumUri);
+  if (!forum) {
+    return null;
+  }
+
+  const results = await Promise.allSettled(
+    forum.commentRefs.map(async (reference) => {
+      let commentDataset;
+      if (!isCommentResourceUri(reference.commentUri)) {
+        throw new Error("Comment reference is not a valid public Pod resource.");
+      }
+      commentDataset = await getSolidDataset(reference.commentUri, {
+        fetch: publicFetch,
+      });
+      const comment = readCommentFromDataset(
+        commentDataset,
+        reference.commentUri,
+      );
+      if (
+        !comment ||
+        comment.forumUri !== forumUri ||
+        comment.id !== reference.id ||
+        comment.authorWebId !== reference.authorWebId
+      ) {
+        throw new Error("Comment resource does not match its forum reference.");
+      }
+      return comment;
+    }),
+  );
+  const referencedComments = results
+    .filter((result) => result.status === "fulfilled")
+    .map((result) => result.value);
+  const unavailableCommentCount = results.filter(
+    (result) => result.status === "rejected",
+  ).length;
+  const commentsById = new Map(
+    [...forum.comments, ...referencedComments].map((comment) => [
+      comment.id,
+      comment,
+    ]),
+  );
+
+  return {
+    ...forum,
+    comments: [...commentsById.values()].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt),
+    ),
+    unavailableCommentCount,
+  };
 }
 
-export async function appendCommentToForumPod(forumUri, comment, fetchImpl) {
+function forumUriBelongsToPod(forumUri, podUrl) {
+  const targetUrl = new URL(forumUri);
+  const normalizedPodUrl = podUrl.endsWith("/") ? podUrl : `${podUrl}/`;
+  const forumsContainer = new URL("aula/forums/", normalizedPodUrl);
+  const fileName = targetUrl.pathname.slice(forumsContainer.pathname.length);
+
+  return (
+    targetUrl.protocol === "https:" &&
+    targetUrl.origin === forumsContainer.origin &&
+    targetUrl.pathname.startsWith(forumsContainer.pathname) &&
+    /^[a-z0-9-]+\.ttl$/i.test(fileName) &&
+    !targetUrl.search &&
+    !targetUrl.hash
+  );
+}
+
+function isCommentResourceUri(commentUri) {
+  try {
+    const url = new URL(commentUri);
+    return (
+      url.protocol === "https:" &&
+      !url.search &&
+      !url.hash &&
+      /\/aula\/comments\/comment-[a-z0-9-]+\.ttl$/i.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function getOwnerForumDataset(webId, forumUri, fetchImpl) {
+  try {
+    new URL(forumUri);
+  } catch {
+    throw new Error("Forum URI is invalid.");
+  }
+
+  const webIdProfile = await getSolidDataset(webId, { fetch: fetchImpl });
+  const podUrls = await getPodUrlAll(webId, {
+    fetch: fetchImpl,
+    webIdProfile,
+  });
+  if (!podUrls.some((candidate) => forumUriBelongsToPod(forumUri, candidate))) {
+    throw new Error("Only the forum creator can change forum settings.");
+  }
+
+  const dataset = await getSolidDataset(forumUri, { fetch: fetchImpl });
+  const forum = readForumFromDataset(dataset, forumUri);
+  if (!forum || forum.creatorWebId !== webId) {
+    throw new Error("This forum is not owned by the signed-in WebID.");
+  }
+  return { dataset, forum };
+}
+
+export async function setForumClosedOnPod(
+  webId,
+  forumUri,
+  closed,
+  fetchImpl,
+  setPublicAccess = universalAccess.setPublicAccess,
+) {
+  const { dataset, forum } = await getOwnerForumDataset(
+    webId,
+    forumUri,
+    fetchImpl,
+  );
+  const forumThing =
+    getThing(dataset, `${forumUri}#forum`) ||
+    getThingAll(dataset).find((thing) =>
+      getUrlAll(thing, RDF_TYPE).includes(predicates.forumType),
+    );
+  if (!forumThing) {
+    throw new Error("Forum metadata is missing from its Pod resource.");
+  }
+
+  const updatedForumThing = setBoolean(
+    forumThing,
+    predicates.closed,
+    closed,
+  );
+  const updatedDataset = setThing(dataset, updatedForumThing);
+  const fetchOptions = { fetch: fetchImpl };
+  const previousAppend = !forum.closed;
+
+  if (closed) {
+    await setPublicAccess(
+      forumUri,
+      { read: true, append: false, write: false, control: false },
+      fetchOptions,
+    );
+    try {
+      await saveSolidDatasetAt(forumUri, updatedDataset, fetchOptions);
+    } catch (error) {
+      try {
+        await setPublicAccess(
+          forumUri,
+          {
+            read: true,
+            append: previousAppend,
+            write: false,
+            control: false,
+          },
+          fetchOptions,
+        );
+      } catch (restoreError) {
+        const restoreMessage =
+          restoreError instanceof Error
+            ? restoreError.message
+            : "Unknown access-control error.";
+        throw new Error(
+          `Could not update forum status, and access permissions could not be restored: ${restoreMessage}`,
+        );
+      }
+      throw error;
+    }
+  } else {
+    await saveSolidDatasetAt(forumUri, updatedDataset, fetchOptions);
+    try {
+      await setPublicAccess(
+        forumUri,
+        { read: true, append: true, write: false, control: false },
+        fetchOptions,
+      );
+    } catch (error) {
+      try {
+        const restoredThing = setBoolean(
+          forumThing,
+          predicates.closed,
+          forum.closed,
+        );
+        await saveSolidDatasetAt(
+          forumUri,
+          setThing(dataset, restoredThing),
+          fetchOptions,
+        );
+      } catch (restoreError) {
+        const restoreMessage =
+          restoreError instanceof Error
+            ? restoreError.message
+            : "Unknown Pod update error.";
+        throw new Error(
+          `Could not reopen forum, and its closed status could not be restored: ${restoreMessage}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  return { ...forum, closed };
+}
+
+export async function appendCommentReferenceToForumPod(
+  forumUri,
+  reference,
+  fetchImpl,
+) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const dataset = await getSolidDataset(forumUri, { fetch: fetchImpl });
-    const updated = setThing(dataset, createCommentThing(comment));
+    const forum = readForumFromDataset(dataset, forumUri);
+    if (!forum) {
+      throw new Error("Forum metadata could not be read from its Pod.");
+    }
+    if (forum.closed) {
+      throw new Error("This forum is closed to new comments.");
+    }
+
+    const existingReference = forum.commentRefs.find(
+      (item) => item.id === reference.id,
+    );
+    if (existingReference) {
+      return existingReference;
+    }
+    const updated = setThing(
+      dataset,
+      createCommentReferenceThing(reference),
+    );
 
     try {
       await saveSolidDatasetAt(forumUri, updated, { fetch: fetchImpl });
-      return readForumFromDataset(updated, forumUri);
+      return reference;
     } catch (error) {
       if (
         !(error instanceof FetchError) ||
@@ -246,7 +579,88 @@ export async function appendCommentToForumPod(forumUri, comment, fetchImpl) {
     }
   }
 
-  throw new Error("Could not save comment after repeated Pod conflicts.");
+  throw new Error("Could not add comment reference after repeated Pod conflicts.");
+}
+
+export async function saveCommentToAuthorPod(
+  webId,
+  forumUri,
+  content,
+  fetchImpl,
+  setPublicAccess = universalAccess.setPublicAccess,
+) {
+  const comment = {
+    id: `comment-${Date.now()}-${crypto.randomUUID()}`,
+    forumUri,
+    authorWebId: webId,
+    createdAt: new Date().toISOString(),
+    content: content.trim(),
+  };
+  if (!comment.content) {
+    throw new Error("Comment cannot be empty.");
+  }
+
+  const podBaseUrl = await resolvePrimaryPodUrl(webId, fetchImpl);
+  const commentUri = new URL(
+    `aula/comments/${encodeURIComponent(comment.id)}.ttl`,
+    podBaseUrl,
+  ).toString();
+  await saveSolidDatasetAt(
+    commentUri,
+    createCommentDataset(comment, forumUri),
+    { fetch: fetchImpl },
+  );
+
+  try {
+    await setPublicAccess(
+      commentUri,
+      { read: true, append: false, write: false, control: false },
+      { fetch: fetchImpl },
+    );
+  } catch (error) {
+    try {
+      await removeCommentResource(commentUri, fetchImpl);
+    } catch (cleanupError) {
+      const cleanupMessage =
+        cleanupError instanceof Error
+          ? cleanupError.message
+          : "Unknown cleanup error.";
+      throw new Error(
+        `Could not publish the comment for reading, and its private Pod copy could not be removed: ${cleanupMessage}`,
+      );
+    }
+    throw error;
+  }
+
+  const reference = {
+    id: comment.id,
+    commentUri,
+    authorWebId: webId,
+    createdAt: comment.createdAt,
+  };
+
+  try {
+    await appendCommentReferenceToForumPod(
+      forumUri,
+      reference,
+      fetchImpl,
+    );
+  } catch (error) {
+    try {
+      await removeCommentResource(commentUri, fetchImpl);
+    } catch (cleanupError) {
+      const cleanupMessage =
+        cleanupError instanceof Error
+          ? cleanupError.message
+          : "Unknown cleanup error.";
+      throw new Error(
+        `Could not link the comment to the forum, and its Pod copy could not be removed: ${cleanupMessage}`,
+      );
+    }
+    throw error;
+  }
+
+  return { comment: { ...comment, commentUri }, reference };
 }
 
 function createFollowedForumThing(forum) {

@@ -18,12 +18,6 @@ export function createForumIndexHandler(store = createForumIndexStore()) {
 
       if (req.method === "POST") {
         const body = await readJsonBody(req);
-        if (body?.action === "comment") {
-          const result = await store.addComment(body.forumUri, body.comment);
-          sendJson(res, 201, result);
-          return;
-        }
-
         const result = await store.registerForum(body);
         sendJson(res, 201, result);
         return;

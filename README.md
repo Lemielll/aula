@@ -35,6 +35,12 @@ browser-only book storage.
   and queries `/api/forum-index` for matching forums.
 - Followed forums are stored in the user's Solid Pod at
   `aula/follows/forums.ttl`.
+- New comment content is stored in each author's Pod at `aula/comments/`; a
+  reference to each comment is appended to the forum resource in its creator's
+  Pod. Comment resources are publicly readable so participants can load them.
+- Only a forum's creator can close or reopen it. Closing removes public append
+  access to the forum resource and prevents new comments; existing discussions
+  remain available.
 - There is no public reader directory. Users connect only by entering a Solid
   WebID; followed readers are stored in the user's Solid Pod at
   `aula/follows/people.ttl` (`<myWebID> aula:follows <targetWebID>`), and

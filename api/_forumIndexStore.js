@@ -115,24 +115,6 @@ function normalizeEntry(input) {
   };
 }
 
-function normalizeComment(input) {
-  const content = String(input?.content || "").trim();
-  const authorWebId = String(input?.authorWebId || "").trim();
-  if (!content) {
-    throw new Error("Comment content cannot be empty.");
-  }
-  if (!authorWebId) {
-    throw new Error("Author WebID is required.");
-  }
-
-  return {
-    id: String(input.id || `comment-${Date.now()}`),
-    authorWebId,
-    createdAt: input.createdAt || new Date().toISOString(),
-    content,
-  };
-}
-
 export function createForumIndexStore(options = {}) {
   const redis = options.redis === undefined ? getRedisConfig() : options.redis;
   const supabase =
@@ -233,42 +215,9 @@ export function createForumIndexStore(options = {}) {
     return { storageMode, forum: saved };
   }
 
-  async function addComment(forumUri, commentInput) {
-    const targetUri = String(forumUri || "").trim();
-    if (!targetUri) {
-      throw new Error("Forum Pod URI is required.");
-    }
-    const comment = normalizeComment(commentInput);
-
-    const entries = await readAll();
-    const index = entries.findIndex((item) => item.forumUri === targetUri);
-    if (index < 0) {
-      throw new Error("Forum is not registered in the forum index.");
-    }
-
-    const existingComments = Array.isArray(entries[index].comments)
-      ? entries[index].comments
-      : [];
-    const alreadyExists = existingComments.some((c) => c.id === comment.id);
-    const updatedComments = alreadyExists
-      ? existingComments
-      : [...existingComments, comment];
-    const updatedEntry = { ...entries[index], comments: updatedComments };
-
-    if (supabase) {
-      await upsertToSupabase(supabase, updatedEntry);
-    } else {
-      entries[index] = updatedEntry;
-      await writeAll(entries);
-    }
-
-    return { storageMode, forum: updatedEntry, comment };
-  }
-
   return {
     storageMode,
     listForums,
     registerForum,
-    addComment,
   };
 }

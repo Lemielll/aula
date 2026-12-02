@@ -8,6 +8,8 @@ import {
   RefreshCw,
   Search,
   Send,
+  Lock,
+  LockOpen,
   X,
 } from "lucide-react";
 
@@ -30,7 +32,6 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
   const {
     forums,
     followedCount,
-    storageMode,
     isLoading,
     loadError,
     followSaveError,
@@ -40,6 +41,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
     searchByIsbn,
     clearIsbnSearch,
     createForum,
+    setForumClosed,
     toggleFollowForum,
     hydrateForumFromPod,
     addComment,
@@ -63,6 +65,8 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
   const [commentInput, setCommentInput] = useState("");
   const [isPostingComment, setIsPostingComment] = useState(false);
   const [commentError, setCommentError] = useState(null);
+  const [updatingForumUri, setUpdatingForumUri] = useState(null);
+  const [forumStatusError, setForumStatusError] = useState(null);
 
   const booksWithIsbn = useMemo(
     () => books.filter((book) => Boolean(book?.isbn)),
@@ -181,6 +185,29 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
     }
   }
 
+  async function handleToggleForumClosed(forum) {
+    if (!forum.closed && !window.confirm(
+      `Tutup forum "${forum.title}"? Pengguna tidak dapat mengirim komentar baru, tetapi komentar yang ada tetap tersimpan.`,
+    )) {
+      return;
+    }
+
+    const nextClosed = !forum.closed;
+    setForumStatusError(null);
+    setUpdatingForumUri(forum.forumUri);
+    try {
+      await setForumClosed(forum, nextClosed);
+    } catch (error) {
+      setForumStatusError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengubah status forum.",
+      );
+    } finally {
+      setUpdatingForumUri(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header & Create Button */}
@@ -211,12 +238,6 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
           role="alert"
         >
           Gagal menyimpan daftar follow forum ke Solid Pod: {followSaveError}
-        </div>
-      )}
-
-      {storageMode === "ephemeral-tmp" && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-          Indeks Forum berjalan di mode sementara server (<code>/tmp</code>). Hubungkan Upstash/Vercel KV atau Supabase di environment variables untuk persistensi lintas deployment.
         </div>
       )}
 
@@ -454,6 +475,12 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                     <h3 className="mt-2 text-sm font-semibold text-stone-900 leading-snug">
                       {forum.title}
                     </h3>
+                    {forum.closed === true && (
+                      <span className="mt-1 inline-flex items-center gap-1 rounded bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+                        <Lock className="size-3" />
+                        Forum ditutup
+                      </span>
+                    )}
 
                     {forum.description && (
                       <p className="mt-1 line-clamp-2 text-xs text-stone-500">
@@ -527,6 +554,28 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                         </>
                       )}
                     </button>
+                    {selectedForum.creatorWebId === currentWebId &&
+                      typeof selectedForum.closed === "boolean" && (
+                      <button
+                        className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-wait disabled:opacity-60"
+                        disabled={updatingForumUri === selectedForum.forumUri}
+                        onClick={() => handleToggleForumClosed(selectedForum)}
+                        type="button"
+                      >
+                        {selectedForum.closed ? (
+                          <LockOpen className="size-3.5" />
+                        ) : (
+                          <Lock className="size-3.5" />
+                        )}
+                        <span>
+                          {updatingForumUri === selectedForum.forumUri
+                            ? "Memperbarui..."
+                            : selectedForum.closed
+                              ? "Buka Kembali"
+                              : "Tutup Forum"}
+                        </span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="mt-3 flex gap-4">
@@ -572,6 +621,12 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                     )}
                   </div>
                 </div>
+
+                {forumStatusError && (
+                  <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800" role="alert">
+                    {forumStatusError}
+                  </p>
+                )}
 
                 {/* Discussion Feed / Comments */}
                 <div>
@@ -625,30 +680,51 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                     )}
                   </div>
 
+                  {selectedForum.unavailableCommentCount > 0 && (
+                    <p className="mt-2 text-[11px] text-amber-700" role="status">
+                      {selectedForum.unavailableCommentCount} komentar tidak dapat dibaca dari Pod penulisnya.
+                    </p>
+                  )}
+
                   {commentError && (
                     <p className="mt-2 text-xs text-red-700" role="alert">
                       {commentError}
                     </p>
                   )}
 
-                  <form className="mt-4 flex gap-2" onSubmit={handleSendComment}>
-                    <input
-                      className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none disabled:bg-stone-100"
-                      disabled={isPostingComment}
-                      onChange={(event) => setCommentInput(event.target.value)}
-                      placeholder="Tulis pendapat atau pertanyaanmu..."
-                      type="text"
-                      value={commentInput}
-                    />
-                    <button
-                      className="flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 focus:outline-none disabled:cursor-wait disabled:opacity-60"
-                      disabled={isPostingComment || !commentInput.trim()}
-                      type="submit"
+                  {selectedForum.closed === true ? (
+                    <p className="mt-4 rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-600">
+                      Forum ini ditutup oleh pembuatnya. Komentar baru tidak dapat dikirim.
+                    </p>
+                  ) : selectedForum.closed === false ? (
+                    <form className="mt-4 flex gap-2" onSubmit={handleSendComment}>
+                      <input
+                        className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none disabled:bg-stone-100"
+                        disabled={isPostingComment}
+                        onChange={(event) => setCommentInput(event.target.value)}
+                        placeholder="Tulis pendapat atau pertanyaanmu..."
+                        type="text"
+                        value={commentInput}
+                      />
+                      <button
+                        className="flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 focus:outline-none disabled:cursor-wait disabled:opacity-60"
+                        disabled={isPostingComment || !commentInput.trim()}
+                        type="submit"
+                      >
+                        <span>{isPostingComment ? "Mengirim..." : "Kirim"}</span>
+                        <Send className="size-3.5" />
+                      </button>
+                    </form>
+                  ) : (
+                    <p
+                      className="mt-4 rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-600"
+                      role={selectedForum.podReadError ? "alert" : "status"}
                     >
-                      <span>{isPostingComment ? "Mengirim..." : "Kirim"}</span>
-                      <Send className="size-3.5" />
-                    </button>
-                  </form>
+                      {selectedForum.podReadError
+                        ? `Status forum tidak dapat dibaca dari Pod pembuat: ${selectedForum.podReadError} Komentar dinonaktifkan demi keamanan.`
+                        : "Memeriksa status forum dari Pod pembuat..."}
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (

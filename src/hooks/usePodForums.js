@@ -3,14 +3,14 @@ import { getDefaultSession } from "@inrupt/solid-client-authn-browser";
 import {
   createAndIndexForum,
   listIndexedForums,
-  postCommentToIndex,
   searchForumsByIsbn,
 } from "../services/forumIndex.js";
 import {
-  appendCommentToForumPod,
   fetchForumFromPod,
   loadFollowedForumsFromPod,
+  saveCommentToAuthorPod,
   saveFollowedForumsToPod,
+  setForumClosedOnPod,
 } from "../services/solidForums.js";
 
 function mergeComments(podComments = [], indexedComments = []) {
@@ -238,6 +238,42 @@ export function usePodForums(webId) {
     [isbnSearchResult, webId],
   );
 
+  const setForumClosed = useCallback(
+    async (forum, closed) => {
+      if (forum.creatorWebId !== webId) {
+        throw new Error("Only the forum creator can change its status.");
+      }
+
+      const session = getAuthenticatedSession(webId);
+      const updatedForum = await setForumClosedOnPod(
+        webId,
+        forum.forumUri,
+        closed,
+        session.fetch.bind(session),
+      );
+      setForums((current) =>
+        current.map((item) =>
+          item.forumUri === forum.forumUri
+            ? { ...item, closed: updatedForum.closed }
+            : item,
+        ),
+      );
+      setIsbnSearchResult((current) =>
+        current
+          ? {
+              ...current,
+              forums: current.forums.map((item) =>
+                item.forumUri === forum.forumUri
+                  ? { ...item, closed: updatedForum.closed }
+                  : item,
+              ),
+            }
+          : current,
+      );
+    },
+    [webId],
+  );
+
   const toggleFollowForum = useCallback((forum) => {
     setFollowedForums((current) => {
       const exists = current.some((item) => item.forumUri === forum.forumUri);
@@ -263,6 +299,13 @@ export function usePodForums(webId) {
   const hydrateForumFromPod = useCallback(
     async (forumUri) => {
       if (!forumUri) return;
+      setForums((current) =>
+        current.map((item) =>
+          item.forumUri === forumUri
+            ? { ...item, podReadError: null }
+            : item,
+        ),
+      );
       try {
         const session = getDefaultSession();
         const podFetch =
@@ -277,7 +320,9 @@ export function usePodForums(webId) {
           podForum = await fetchForumFromPod(forumUri, fetch);
         }
 
-        if (!podForum) return;
+        if (!podForum) {
+          throw new Error("Forum metadata was not found in its Pod.");
+        }
 
         setForums((current) =>
           current.map((item) =>
@@ -285,13 +330,24 @@ export function usePodForums(webId) {
               ? {
                   ...item,
                   ...podForum,
+                  podReadError: null,
                   comments: mergeComments(podForum.comments, item.comments),
                 }
               : item,
           ),
         );
-      } catch {
-        // Keep indexed metadata if creator's Pod resource is private or unreachable
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Could not read forum status from its Pod.";
+        setForums((current) =>
+          current.map((item) =>
+            item.forumUri === forumUri
+              ? { ...item, podReadError: message }
+              : item,
+          ),
+        );
       }
     },
     [webId],
@@ -299,41 +355,39 @@ export function usePodForums(webId) {
 
   const addComment = useCallback(
     async (forumUri, content) => {
-      const session = getAuthenticatedSession(webId);
-      const comment = {
-        id: `comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        authorWebId: webId,
-        createdAt: new Date().toISOString(),
-        content: content.trim(),
-      };
-
-      let podUpdatedForum = null;
-      try {
-        podUpdatedForum = await appendCommentToForumPod(
-          forumUri,
-          comment,
-          session.fetch.bind(session),
-        );
-      } catch {
-        // Cross-user Pod append may be rejected if creator's Pod blocks public append;
-        // sync through the shared forum index below so discussions still work across users.
+      const forum = forums.find((item) => item.forumUri === forumUri);
+      if (!forum) {
+        throw new Error("Forum could not be found in the loaded list.");
+      }
+      if (forum.closed !== false) {
+        if (forum.closed === true) {
+          throw new Error("This forum is closed to new comments.");
+        }
+        throw new Error("Could not verify whether this forum is open.");
       }
 
-      const indexResult = await postCommentToIndex(forumUri, comment);
-      const mergedComments = mergeComments(
-        podUpdatedForum?.comments || [],
-        indexResult.forum?.comments || [comment],
+      const session = getAuthenticatedSession(webId);
+      const result = await saveCommentToAuthorPod(
+        webId,
+        forumUri,
+        content,
+        session.fetch.bind(session),
       );
 
       setForums((current) =>
         current.map((item) =>
           item.forumUri === forumUri
-            ? { ...item, comments: mergedComments }
+            ? {
+                ...item,
+                comments: mergeComments(item.comments, [result.comment]),
+                commentRefs: [...(item.commentRefs || []), result.reference],
+              }
             : item,
         ),
       );
+      return result.comment;
     },
-    [webId],
+    [forums, webId],
   );
 
   return {
@@ -353,6 +407,7 @@ export function usePodForums(webId) {
     searchByIsbn,
     clearIsbnSearch,
     createForum,
+    setForumClosed,
     toggleFollowForum,
     hydrateForumFromPod,
     addComment,
