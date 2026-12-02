@@ -1,4 +1,5 @@
 import React from "react";
+import { Trash2 } from "lucide-react";
 import { WatchIcon } from "./Icons.jsx";
 
 const posterBackgrounds = {
@@ -95,12 +96,12 @@ export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
         {onRemove && (
           <button
             aria-label={`Delete ${item.title}`}
-            className="shrink-0 rounded px-1.5 py-0.5 text-xs text-stone-400 opacity-0 transition-opacity hover:bg-rose-100 hover:text-rose-700 focus-visible:opacity-100 group-hover:opacity-100"
+            className="shrink-0 rounded p-1 text-stone-400 opacity-0 transition-opacity hover:bg-rose-100 hover:text-rose-700 focus-visible:opacity-100 group-hover:opacity-100"
             onClick={() => onRemove(item.id)}
             title="Remove from bookshelf"
             type="button"
           >
-            ×
+            <Trash2 className="size-3.5" />
           </button>
         )}
       </div>

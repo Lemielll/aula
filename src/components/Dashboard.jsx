@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { MessageSquare, Plus, X } from "lucide-react";
 import { mediaItems as initialMediaItems } from "../data/mediaItems.js";
+import { initialForums } from "../data/forumData.js";
 import BrandMark from "./BrandMark.jsx";
 import MediaCard, { ART_OPTIONS } from "./MediaCard.jsx";
+import ForumView from "./ForumView.jsx";
 import { SearchIcon } from "./Icons.jsx";
 
 const STORAGE_KEY = "aula.bookHistory.v1";
+const FORUM_STORAGE_KEY = "aula.forums.v1";
 
 function loadStoredItems() {
   try {
@@ -17,9 +21,21 @@ function loadStoredItems() {
   }
 }
 
+function loadStoredForums() {
+  try {
+    const raw = window.localStorage.getItem(FORUM_STORAGE_KEY);
+    if (!raw) return initialForums;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : initialForums;
+  } catch {
+    return initialForums;
+  }
+}
+
 export default function Dashboard({ webId, onLogout }) {
   const [items, setItems] = useState(loadStoredItems);
-  const [view, setView] = useState("watch");
+  const [forums, setForums] = useState(loadStoredForums);
+  const [view, setView] = useState("watch"); // 'watch' | 'collection' | 'forums'
   const [query, setQuery] = useState("");
   const [genreFilter, setGenreFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("recent");
@@ -39,6 +55,14 @@ export default function Dashboard({ webId, onLogout }) {
       // Ignore storage quota / private mode errors
     }
   }, [items]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FORUM_STORAGE_KEY, JSON.stringify(forums));
+    } catch {
+      // Ignore storage quota / private mode errors
+    }
+  }, [forums]);
 
   useEffect(() => {
     function handleShortcut(event) {
@@ -129,6 +153,28 @@ export default function Dashboard({ webId, onLogout }) {
     setShowAddModal(false);
   }
 
+  function handleToggleForumFollow(forumId) {
+    setForums((current) =>
+      current.map((forum) =>
+        forum.id === forumId ? { ...forum, followed: !forum.followed } : forum,
+      ),
+    );
+  }
+
+  function handleAddForum(newForum) {
+    setForums((current) => [newForum, ...current]);
+  }
+
+  function handleAddComment(forumId, newComment) {
+    setForums((current) =>
+      current.map((forum) =>
+        forum.id === forumId
+          ? { ...forum, comments: [...forum.comments, newComment] }
+          : forum,
+      ),
+    );
+  }
+
   return (
     <main className="min-h-screen bg-[#fff7f7] px-4 pb-16 pt-3 text-[#242323] sm:px-7 lg:px-[3.6vw]">
       <header className="mx-auto flex min-h-16 max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2">
@@ -155,26 +201,49 @@ export default function Dashboard({ webId, onLogout }) {
           {query && (
             <button
               aria-label="Clear search"
-              className="grid size-7 shrink-0 place-items-center rounded-full bg-transparent text-xl text-stone-500 hover:bg-rose-100"
+              className="grid size-7 shrink-0 place-items-center rounded-full bg-transparent text-stone-500 hover:bg-rose-100"
               onClick={() => setQuery("")}
               type="button"
             >
-              ×
+              <X className="size-4" />
             </button>
           )}
         </label>
 
-        <div className="order-1 ml-auto flex items-center gap-3.5 sm:gap-6">
+        <div className="order-1 ml-auto flex items-center gap-2 sm:gap-4">
           <button
-            className="whitespace-nowrap border-0 bg-transparent py-2 text-sm font-semibold text-rose-700 hover:text-rose-900"
-            onClick={() =>
-              setView((current) =>
-                current === "watch" ? "collection" : "watch",
-              )
-            }
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              view === "watch"
+                ? "bg-rose-100 text-rose-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+            onClick={() => setView("watch")}
             type="button"
           >
-            {view === "watch" ? "Book History" : "Reading List"}
+            Reading List
+          </button>
+          <button
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              view === "collection"
+                ? "bg-rose-100 text-rose-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+            onClick={() => setView("collection")}
+            type="button"
+          >
+            Book History
+          </button>
+          <button
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              view === "forums"
+                ? "bg-[#e85c5c] text-white shadow-sm"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+            onClick={() => setView("forums")}
+            type="button"
+          >
+            <MessageSquare className="size-3.5" />
+            <span>Forum Diskusi</span>
           </button>
           <div className="relative">
             <button
@@ -210,71 +279,84 @@ export default function Dashboard({ webId, onLogout }) {
         aria-labelledby="dashboard-title"
         className="mx-auto mt-7 max-w-[1440px]"
       >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="m-0 text-xl font-medium tracking-tight text-stone-900" id="dashboard-title">
-              {view === "watch" ? "Reading List:" : "Book History"}
-            </h1>
-            <p className="mb-0 mt-1 text-[11px] text-stone-400">
-              {visibleItems.length}{" "}
-              {visibleItems.length === 1 ? "book" : "books"}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <label>
-              <span className="sr-only">Filter by genre</span>
-              <select
-                className="max-w-[150px] cursor-pointer border-0 bg-transparent py-2 pl-2 pr-1 text-[13px] text-stone-800 outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
-                onChange={(event) => setGenreFilter(event.target.value)}
-                value={genreFilter}
-              >
-                {genres.map((genre) => (
-                  <option key={genre} value={genre}>
-                    {genre === "ALL" ? "All genres" : genre}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Sort books</span>
-              <select
-                className="max-w-[190px] cursor-pointer border-0 bg-transparent py-2 pl-2 pr-1 text-[13px] text-stone-800 outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
-                onChange={(event) => setSortBy(event.target.value)}
-                value={sortBy}
-              >
-                <option value="recent">Most recently read</option>
-                <option value="title">Book title A–Z</option>
-              </select>
-            </label>
-            <button
-              className="rounded-lg bg-[#e85c5c] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500"
-              onClick={() => setShowAddModal(true)}
-              type="button"
-            >
-              + Add book
-            </button>
-          </div>
-        </div>
-
-        {visibleItems.length > 0 ? (
-          <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 md:grid-cols-4 lg:grid-cols-5 lg:gap-x-5">
-            {visibleItems.map((item) => (
-              <MediaCard
-                item={item}
-                key={item.id}
-                onRemove={handleRemoveItem}
-                onToggleWatchNext={handleToggleWatchNext}
-              />
-            ))}
-          </div>
+        {view === "forums" ? (
+          <ForumView
+            currentWebId={webId || "https://anonymous.solidcommunity.net/profile/card#me"}
+            forums={forums}
+            onAddComment={handleAddComment}
+            onAddForum={handleAddForum}
+            onToggleFollow={handleToggleForumFollow}
+          />
         ) : (
-          <p className="px-3 py-10 text-center text-sm text-stone-500">
-            {query.trim()
-              ? `No books match “${query}”. Try a different search.`
-              : view === "watch"
-                ? "Nothing in your Reading List yet. Switch to Book History or add a book."
-                : "No books in your history yet."}
-          </p>
+          <>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h1 className="m-0 text-xl font-medium tracking-tight text-stone-900" id="dashboard-title">
+                  {view === "watch" ? "Reading List:" : "Book History"}
+                </h1>
+                <p className="mb-0 mt-1 text-[11px] text-stone-400">
+                  {visibleItems.length}{" "}
+                  {visibleItems.length === 1 ? "book" : "books"}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <label>
+                  <span className="sr-only">Filter by genre</span>
+                  <select
+                    className="max-w-[150px] cursor-pointer border-0 bg-transparent py-2 pl-2 pr-1 text-[13px] text-stone-800 outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                    onChange={(event) => setGenreFilter(event.target.value)}
+                    value={genreFilter}
+                  >
+                    {genres.map((genre) => (
+                      <option key={genre} value={genre}>
+                        {genre === "ALL" ? "All genres" : genre}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="sr-only">Sort books</span>
+                  <select
+                    className="max-w-[190px] cursor-pointer border-0 bg-transparent py-2 pl-2 pr-1 text-[13px] text-stone-800 outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                    onChange={(event) => setSortBy(event.target.value)}
+                    value={sortBy}
+                  >
+                    <option value="recent">Most recently read</option>
+                    <option value="title">Book title A–Z</option>
+                  </select>
+                </label>
+                <button
+                  className="flex items-center gap-1.5 rounded-lg bg-[#e85c5c] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500"
+                  onClick={() => setShowAddModal(true)}
+                  type="button"
+                >
+                  <Plus className="size-3.5" />
+                  <span>Add book</span>
+                </button>
+              </div>
+            </div>
+
+            {visibleItems.length > 0 ? (
+              <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 md:grid-cols-4 lg:grid-cols-5 lg:gap-x-5">
+                {visibleItems.map((item) => (
+                  <MediaCard
+                    item={item}
+                    key={item.id}
+                    onRemove={handleRemoveItem}
+                    onToggleWatchNext={handleToggleWatchNext}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="px-3 py-10 text-center text-sm text-stone-500">
+                {query.trim()
+                  ? `No books match “${query}”. Try a different search.`
+                  : view === "watch"
+                    ? "Nothing in your Reading List yet. Switch to Book History or add a book."
+                    : "No books in your history yet."}
+              </p>
+            )}
+          </>
         )}
       </section>
 
@@ -301,11 +383,11 @@ export default function Dashboard({ webId, onLogout }) {
               </h2>
               <button
                 aria-label="Close modal"
-                className="grid size-7 place-items-center rounded-full text-lg text-stone-500 hover:bg-rose-50"
+                className="grid size-7 place-items-center rounded-full text-stone-500 hover:bg-rose-50"
                 onClick={() => setShowAddModal(false)}
                 type="button"
               >
-                ×
+                <X className="size-4" />
               </button>
             </div>
 
