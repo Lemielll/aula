@@ -34,7 +34,12 @@ const posterShapes = {
 
 export const ART_OPTIONS = Object.keys(posterBackgrounds);
 
-export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
+export default function MediaCard({
+  item,
+  onToggleWatchNext,
+  onRemove,
+  readOnly = false,
+}) {
   const [coverFailed, setCoverFailed] = useState(false);
   const bgClass = posterBackgrounds[item.art] ?? posterBackgrounds.garden;
   const shapeClass = posterShapes[item.art] ?? posterShapes.garden;
@@ -79,24 +84,35 @@ export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
             </div>
           </>
         )}
-        <button
-          aria-label={
-            item.watchNext
-              ? `Remove ${item.title} from Reading list`
-              : `Add ${item.title} to Reading list`
-          }
-          aria-pressed={item.watchNext}
-          className={`absolute right-2 top-0 z-20 cursor-pointer rounded-b-md px-1.5 py-2 transition-colors ${
-            item.watchNext
-              ? "bg-sky-300 text-sky-900 hover:bg-sky-200"
-              : "bg-black/45 text-white/75 hover:bg-black/65 hover:text-white"
-          }`}
-          onClick={() => onToggleWatchNext?.(item.id)}
-          title={item.watchNext ? "In Reading list" : "Add to Reading list"}
-          type="button"
-        >
-          <WatchIcon className="size-4" />
-        </button>
+        {!readOnly ? (
+          <button
+            aria-label={
+              item.watchNext
+                ? `Remove ${item.title} from Reading list`
+                : `Add ${item.title} to Reading list`
+            }
+            aria-pressed={item.watchNext}
+            className={`absolute right-2 top-0 z-20 cursor-pointer rounded-b-md px-1.5 py-2 transition-colors ${
+              item.watchNext
+                ? "bg-sky-300 text-sky-900 hover:bg-sky-200"
+                : "bg-black/45 text-white/75 hover:bg-black/65 hover:text-white"
+            }`}
+            onClick={() => onToggleWatchNext?.(item.id)}
+            title={item.watchNext ? "In Reading list" : "Add to Reading list"}
+            type="button"
+          >
+            <WatchIcon className="size-4" />
+          </button>
+        ) : (
+          item.watchNext && (
+            <div
+              className="absolute right-2 top-0 z-20 rounded-b-md bg-sky-300 px-1.5 py-2 text-sky-900"
+              title="In Reading list"
+            >
+              <WatchIcon className="size-4" />
+            </div>
+          )
+        )}
       </div>
       <div className="mt-2.5 flex items-start justify-between gap-2">
         <div className="min-w-0">

@@ -19,9 +19,10 @@ import {
   removeThing,
   saveSolidDatasetAt,
   setThing,
+  universalAccess,
 } from "@inrupt/solid-client";
 
-const BOOKS_PATH = "aula/books.ttl";
+export const BOOKS_PATH = "aula/books.ttl";
 const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const SCHEMA = "https://schema.org/";
 const AULA_VOCAB = "https://github.com/Lemielll/aula/vocab#";
@@ -254,4 +255,22 @@ export async function saveBooksToPod(documentUrl, books, fetch) {
 
 export function clearLegacyBooks(key) {
   window.localStorage.removeItem(key);
+}
+
+export async function getBooksPublicRead(documentUrl, fetch) {
+  try {
+    const access = await universalAccess.getPublicAccess(documentUrl, { fetch });
+    return Boolean(access?.read);
+  } catch {
+    return null;
+  }
+}
+
+export async function setBooksPublicRead(documentUrl, isPublic, fetch) {
+  const access = await universalAccess.setPublicAccess(
+    documentUrl,
+    { read: Boolean(isPublic) },
+    { fetch },
+  );
+  return Boolean(access?.read);
 }

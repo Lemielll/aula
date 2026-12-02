@@ -1,109 +1,322 @@
-import React, { useState } from "react";
-import { BookOpen, Check, MessageSquare, Plus, Send, X } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  BookOpen,
+  Check,
+  ExternalLink,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  X,
+} from "lucide-react";
 
-export default function ForumView({ currentWebId, forums, onToggleFollow, onAddForum, onAddComment }) {
-  const [searchQuery, setSearchQuery] = useState("");
+function formatAuthorLabel(webId) {
+  if (!webId) return "Unknown WebID";
+  try {
+    const parsed = new URL(webId);
+    const hostParts = parsed.hostname.split(".");
+    if (hostParts.length >= 2 && hostParts[0] !== "www") {
+      return hostParts[0];
+    }
+    const pathParts = parsed.pathname.split("/").filter(Boolean);
+    return pathParts[0] || parsed.hostname;
+  } catch {
+    return webId;
+  }
+}
+
+export default function ForumView({ currentWebId, books = [], forumState }) {
+  const {
+    forums,
+    followedCount,
+    storageMode,
+    isLoading,
+    loadError,
+    followSaveError,
+    isbnSearchResult,
+    isSearchingIsbn,
+    isbnSearchError,
+    searchByIsbn,
+    clearIsbnSearch,
+    createForum,
+    toggleFollowForum,
+    hydrateForumFromPod,
+    addComment,
+    retryLoad,
+  } = forumState;
+
+  const [isbnQuery, setIsbnQuery] = useState("");
+  const [textFilter, setTextFilter] = useState("");
   const [activeTab, setActiveTab] = useState("all"); // 'all' | 'followed'
-  const [selectedForumId, setSelectedForumId] = useState(forums[0]?.id || null);
+  const [selectedForumUri, setSelectedForumUri] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  // Form state
-  const [newTitle, setNewTitle] = useState("");
-  const [newBookTitle, setNewBookTitle] = useState("");
+  // Create forum form state
   const [newIsbn, setNewIsbn] = useState("");
+  const [newTitle, setNewTitle] = useState("");
   const [newDesc, setNewDesc] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState(null);
 
   // Comment state
   const [commentInput, setCommentInput] = useState("");
+  const [isPostingComment, setIsPostingComment] = useState(false);
+  const [commentError, setCommentError] = useState(null);
 
-  const filteredForums = forums.filter((forum) => {
-    const matchTab = activeTab === "all" || forum.followed;
-    const q = searchQuery.toLowerCase().trim();
-    const matchQuery =
-      !q ||
-      forum.title.toLowerCase().includes(q) ||
-      forum.bookTitle.toLowerCase().includes(q) ||
-      forum.isbn.toLowerCase().includes(q) ||
-      forum.workId.toLowerCase().includes(q);
-    return matchTab && matchQuery;
-  });
+  const booksWithIsbn = useMemo(
+    () => books.filter((book) => Boolean(book?.isbn)),
+    [books],
+  );
 
-  const selectedForum = forums.find((f) => f.id === selectedForumId) || filteredForums[0] || null;
+  const visibleForums = useMemo(() => {
+    const baseList = isbnSearchResult
+      ? forums.filter(
+          (forum) =>
+            forum.workId?.toUpperCase() ===
+            isbnSearchResult.book.workId.toUpperCase(),
+        )
+      : forums;
 
-  function handleCreateForum(e) {
-    e.preventDefault();
-    if (!newTitle.trim() || !newBookTitle.trim()) return;
+    const q = textFilter.trim().toLowerCase();
+    return baseList.filter((forum) => {
+      if (activeTab === "followed" && !forum.followed) {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        forum.title,
+        forum.bookTitle,
+        forum.isbn,
+        forum.workId,
+        forum.description,
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(q));
+    });
+  }, [activeTab, forums, isbnSearchResult, textFilter]);
 
-    // Menghasilkan WorkID tiruan atau OpenLibrary format jika ISBN diisi
-    const cleanIsbn = newIsbn.replace(/[^0-9X]/gi, "");
-    const workId = cleanIsbn ? `OL${Math.abs(cleanIsbn.split("").reduce((a, b) => a + b.charCodeAt(0), 0) * 12345)}W` : "OL_UNINDEXED_W";
+  const selectedForum =
+    visibleForums.find((forum) => forum.forumUri === selectedForumUri) ||
+    visibleForums[0] ||
+    null;
 
-    const newForum = {
-      id: `forum-${Date.now()}`,
-      slug: newTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      title: newTitle.trim(),
-      bookTitle: newBookTitle.trim(),
-      isbn: cleanIsbn || "N/A",
-      workId: workId,
-      creatorWebId: currentWebId,
-      creatorName: "You",
-      createdAt: new Date().toISOString(),
-      description: newDesc.trim() || "Tidak ada deskripsi.",
-      followed: true,
-      comments: [],
-    };
+  useEffect(() => {
+    if (selectedForum?.forumUri) {
+      hydrateForumFromPod(selectedForum.forumUri);
+    }
+  }, [hydrateForumFromPod, selectedForum?.forumUri]);
 
-    onAddForum(newForum);
-    setSelectedForumId(newForum.id);
-    setShowCreateModal(false);
-    setNewTitle("");
-    setNewBookTitle("");
-    setNewIsbn("");
-    setNewDesc("");
+  async function handleIsbnSearchSubmit(event) {
+    event.preventDefault();
+    if (!isbnQuery.trim()) {
+      clearIsbnSearch();
+      return;
+    }
+    try {
+      const result = await searchByIsbn(isbnQuery);
+      setActiveTab("all");
+      if (result.forums.length > 0) {
+        setSelectedForumUri(result.forums[0].forumUri);
+      }
+    } catch {
+      // Error state is handled in isbnSearchError
+    }
   }
 
-  function handleSendComment(e) {
-    e.preventDefault();
+  function handleResetIsbnSearch() {
+    setIsbnQuery("");
+    clearIsbnSearch();
+  }
+
+  function openCreateModalWithIsbn(prefillIsbn = "") {
+    setCreateError(null);
+    setNewIsbn(prefillIsbn || isbnSearchResult?.book?.isbn || "");
+    setShowCreateModal(true);
+  }
+
+  async function handleCreateForum(event) {
+    event.preventDefault();
+    setCreateError(null);
+    setIsCreating(true);
+    try {
+      const result = await createForum({
+        isbn: newIsbn,
+        title: newTitle,
+        description: newDesc,
+      });
+      setSelectedForumUri(result.forum.forumUri);
+      setShowCreateModal(false);
+      setNewIsbn("");
+      setNewTitle("");
+      setNewDesc("");
+    } catch (error) {
+      setCreateError(
+        error instanceof Error
+          ? error.message
+          : "Gagal membuat forum di Solid Pod.",
+      );
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  async function handleSendComment(event) {
+    event.preventDefault();
     if (!commentInput.trim() || !selectedForum) return;
 
-    const newComment = {
-      id: `comment-${Date.now()}`,
-      authorWebId: currentWebId,
-      authorName: "You",
-      createdAt: new Date().toISOString(),
-      content: commentInput.trim(),
-    };
-
-    onAddComment(selectedForum.id, newComment);
-    setCommentInput("");
+    setCommentError(null);
+    setIsPostingComment(true);
+    try {
+      await addComment(selectedForum.forumUri, commentInput);
+      setCommentInput("");
+    } catch (error) {
+      setCommentError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengirim komentar.",
+      );
+    } finally {
+      setIsPostingComment(false);
+    }
   }
 
   return (
     <div className="space-y-6">
-      {/* Top Banner & Actions */}
+      {/* Header & Create Button */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-rose-100 pb-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-stone-900">
+          <h1 className="m-0 text-xl font-medium tracking-tight text-stone-900">
             Forum Diskusi Literatur
-          </h2>
+          </h1>
           <p className="mt-1 text-xs text-stone-500">
-            Ruang diskusi berbasis buku &amp; WorkID yang tersimpan di Pod masing-masing pembuat.
+            Cari forum dengan ISBN (ditukar ke Open Library WorkID lalu dicocokkan ke Indeks Forum). Data forum tersimpan di Solid Pod pembuat.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            className="flex items-center gap-1.5 rounded-lg bg-[#e85c5c] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-rose-500"
-            onClick={() => setShowCreateModal(true)}
-            type="button"
-          >
-            <Plus className="size-3.5" />
-            <span>Buat Forum Baru</span>
-          </button>
-        </div>
+        <button
+          className="flex items-center gap-1.5 rounded-lg bg-[#e85c5c] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500"
+          onClick={() => openCreateModalWithIsbn("")}
+          type="button"
+        >
+          <Plus className="size-3.5" />
+          <span>Buat Forum Baru</span>
+        </button>
       </div>
 
-      {/* Filter Tabs & Search */}
+      {/* Status & Error Banners */}
+      {followSaveError && (
+        <div
+          className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800"
+          role="alert"
+        >
+          Gagal menyimpan daftar follow forum ke Solid Pod: {followSaveError}
+        </div>
+      )}
+
+      {storageMode === "ephemeral-tmp" && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+          Indeks Forum berjalan di mode sementara server (<code>/tmp</code>). Hubungkan Upstash/Vercel KV atau Supabase di environment variables untuk persistensi lintas deployment.
+        </div>
+      )}
+
+      {/* Search Forum by ISBN -> Open Library WorkID -> Indeks Forum */}
+      <div className="rounded-xl border border-rose-100 bg-white p-4 shadow-sm">
+        <form
+          className="flex flex-wrap items-center gap-2.5"
+          onSubmit={handleIsbnSearchSubmit}
+        >
+          <label className="relative flex-1 min-w-[220px]">
+            <span className="sr-only">Cari forum berdasarkan ISBN buku</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" />
+            <input
+              className="w-full rounded-lg border border-stone-200 bg-white py-2 pl-9 pr-8 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none"
+              disabled={isSearchingIsbn}
+              onChange={(event) => setIsbnQuery(event.target.value)}
+              placeholder="Masukkan ISBN-10 / ISBN-13 untuk cari forum via WorkID (cth: 9780140328721)..."
+              type="text"
+              value={isbnQuery}
+            />
+            {(isbnQuery || isbnSearchResult) && (
+              <button
+                aria-label="Reset pencarian ISBN"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                onClick={handleResetIsbnSearch}
+                type="button"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </label>
+          <button
+            className="flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:cursor-wait disabled:opacity-60"
+            disabled={isSearchingIsbn}
+            type="submit"
+          >
+            <Search className="size-3.5" />
+            <span>{isSearchingIsbn ? "Mencari WorkID..." : "Cari via ISBN"}</span>
+          </button>
+        </form>
+
+        {isbnSearchError && (
+          <p className="mt-2.5 text-xs text-red-700" role="alert">
+            {isbnSearchError}
+          </p>
+        )}
+
+        {isbnSearchResult && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-100 bg-[#fff7f7] p-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {isbnSearchResult.book.coverUrl && (
+                <img
+                  alt={isbnSearchResult.book.title}
+                  className="h-12 w-8 shrink-0 rounded object-cover shadow-sm"
+                  src={isbnSearchResult.book.coverUrl}
+                />
+              )}
+              <div className="min-w-0">
+                <p className="m-0 truncate text-xs font-semibold text-stone-900">
+                  {isbnSearchResult.book.title}
+                </p>
+                <p className="mt-0.5 text-[11px] text-stone-600">
+                  ISBN {isbnSearchResult.book.isbn} ditukar ke WorkID{" "}
+                  <a
+                    className="font-mono font-semibold text-rose-700 underline underline-offset-2"
+                    href={`https://openlibrary.org/works/${encodeURIComponent(isbnSearchResult.book.workId)}`}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    {isbnSearchResult.book.workId}
+                  </a>{" "}
+                  · Ditemukan {visibleForums.length} forum di Indeks Forum
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                className="flex items-center gap-1 rounded-lg bg-[#e85c5c] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-600"
+                onClick={() =>
+                  openCreateModalWithIsbn(isbnSearchResult.book.isbn)
+                }
+                type="button"
+              >
+                <Plus className="size-3" />
+                <span>Buat Forum Buku Ini</span>
+              </button>
+              <button
+                className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 hover:bg-stone-50"
+                onClick={handleResetIsbnSearch}
+                type="button"
+              >
+                Tampilkan Semua
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Filter Tabs & Local Text Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex rounded-lg bg-stone-200/60 p-1 text-xs font-medium">
           <button
@@ -126,250 +339,355 @@ export default function ForumView({ currentWebId, forums, onToggleFollow, onAddF
             onClick={() => setActiveTab("followed")}
             type="button"
           >
-            Forum yang Diikuti ({forums.filter((f) => f.followed).length})
+            Forum yang Diikuti ({followedCount})
           </button>
         </div>
 
-        <div className="relative w-full sm:w-72">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <input
-            className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none"
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari judul, ISBN, atau WorkID..."
+            className="w-full sm:w-60 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none"
+            onChange={(event) => setTextFilter(event.target.value)}
+            placeholder="Filter daftar forum..."
             type="search"
-            value={searchQuery}
+            value={textFilter}
           />
-          {searchQuery && (
-            <button
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
-              onClick={() => setSearchQuery("")}
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
+          <button
+            aria-label="Muat ulang daftar forum"
+            className="grid size-8 shrink-0 place-items-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
+            onClick={retryLoad}
+            title="Muat ulang forum"
+            type="button"
+          >
+            <RefreshCw className="size-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Main Forum Content: Master-Detail Layout */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Forum List (Left Column) */}
-        <div className="space-y-3 lg:col-span-5">
-          {filteredForums.length === 0 ? (
-            <div className="rounded-xl border border-stone-200 bg-white p-6 text-center text-xs text-stone-500">
-              Tidak ada forum yang cocok dengan kriteria pencarian.
-            </div>
-          ) : (
-            filteredForums.map((forum) => {
-              const isSelected = selectedForum?.id === forum.id;
-              return (
-                <div
-                  key={forum.id}
-                  className={`cursor-pointer rounded-xl border p-4 transition ${
-                    isSelected
-                      ? "border-[#e85c5c] bg-white shadow-md ring-1 ring-[#e85c5c]"
-                      : "border-stone-200 bg-white/70 hover:border-stone-300 hover:bg-white"
-                  }`}
-                  onClick={() => setSelectedForumId(forum.id)}
+      {/* Main Content */}
+      {isLoading ? (
+        <div className="rounded-xl border border-stone-200 bg-white p-10 text-center text-xs text-stone-500">
+          Memuat Indeks Forum dan daftar follow dari Solid Pod Anda...
+        </div>
+      ) : loadError ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center">
+          <p className="text-xs text-red-700" role="alert">
+            {loadError}
+          </p>
+          <button
+            className="mt-3 rounded-lg bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-200"
+            onClick={retryLoad}
+            type="button"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Forum List (Left Column) */}
+          <div className="space-y-3 lg:col-span-5">
+            {visibleForums.length === 0 ? (
+              <div className="rounded-xl border border-stone-200 bg-white p-6 text-center space-y-3">
+                <p className="text-xs text-stone-500">
+                  {isbnSearchResult
+                    ? `Belum ada forum di Indeks Forum untuk WorkID ${isbnSearchResult.book.workId} (${isbnSearchResult.book.title}).`
+                    : activeTab === "followed"
+                      ? "Anda belum mengikuti forum diskusi apa pun."
+                      : "Belum ada forum diskusi yang terdaftar di Indeks Forum."}
+                </p>
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#e85c5c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-600"
+                  onClick={() =>
+                    openCreateModalWithIsbn(isbnSearchResult?.book?.isbn || "")
+                  }
+                  type="button"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="inline-block rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                      {forum.bookTitle}
-                    </span>
+                  <Plus className="size-3.5" />
+                  <span>Buat Forum Pertama</span>
+                </button>
+              </div>
+            ) : (
+              visibleForums.map((forum) => {
+                const isSelected = selectedForum?.forumUri === forum.forumUri;
+                return (
+                  <div
+                    key={forum.forumUri}
+                    className={`cursor-pointer rounded-xl border p-4 transition ${
+                      isSelected
+                        ? "border-[#e85c5c] bg-white shadow-md ring-1 ring-[#e85c5c]"
+                        : "border-stone-200 bg-white/75 hover:border-stone-300 hover:bg-white"
+                    }`}
+                    onClick={() => setSelectedForumUri(forum.forumUri)}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="inline-block rounded bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                        {forum.bookTitle || "Buku"}
+                      </span>
+                      <button
+                        className={`flex items-center gap-1 shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold transition ${
+                          forum.followed
+                            ? "bg-stone-100 text-stone-600 hover:bg-stone-200"
+                            : "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                        }`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleFollowForum(forum);
+                        }}
+                        title={
+                          forum.followed ? "Unfollow Forum" : "Follow Forum"
+                        }
+                        type="button"
+                      >
+                        {forum.followed ? (
+                          <>
+                            <Check className="size-3" />
+                            <span>Following</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="size-3" />
+                            <span>Follow</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <h3 className="mt-2 text-sm font-semibold text-stone-900 leading-snug">
+                      {forum.title}
+                    </h3>
+
+                    {forum.description && (
+                      <p className="mt-1 line-clamp-2 text-xs text-stone-500">
+                        {forum.description}
+                      </p>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-stone-400">
+                      {forum.isbn && <span>ISBN: {forum.isbn}</span>}
+                      {forum.workId && (
+                        <>
+                          <span>·</span>
+                          <span className="font-mono text-stone-500">
+                            {forum.workId}
+                          </span>
+                        </>
+                      )}
+                      <span>·</span>
+                      <span>
+                        {(forum.comments || []).length} komentar
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Selected Forum Detail & Discussion Feed (Right Column) */}
+          <div className="lg:col-span-7">
+            {selectedForum ? (
+              <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm space-y-5">
+                <div className="border-b border-stone-100 pb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="flex items-center gap-1.5 rounded-md bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-700">
+                        <BookOpen className="size-3.5 text-stone-500" />
+                        <span>{selectedForum.bookTitle}</span>
+                      </span>
+                      {selectedForum.workId && (
+                        <a
+                          className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-1 text-[10px] font-mono font-medium text-violet-700 hover:bg-violet-100"
+                          href={`https://openlibrary.org/works/${encodeURIComponent(selectedForum.workId)}`}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          <span>WorkID: {selectedForum.workId}</span>
+                          <ExternalLink className="size-2.5" />
+                        </a>
+                      )}
+                    </div>
+
                     <button
-                      className={`flex items-center gap-1 shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold transition ${
-                        forum.followed
-                          ? "bg-stone-100 text-stone-600 hover:bg-stone-200"
-                          : "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        selectedForum.followed
+                          ? "border border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
+                          : "bg-[#e85c5c] text-white hover:bg-rose-600"
                       }`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleFollow(forum.id);
-                      }}
-                      title={forum.followed ? "Unfollow Forum" : "Follow Forum"}
+                      onClick={() => toggleFollowForum(selectedForum)}
                       type="button"
                     >
-                      {forum.followed ? (
+                      {selectedForum.followed ? (
                         <>
-                          <Check className="size-3" />
-                          <span>Following</span>
+                          <Check className="size-3.5" />
+                          <span>Following (Pod)</span>
                         </>
                       ) : (
                         <>
-                          <Plus className="size-3" />
-                          <span>Follow</span>
+                          <Plus className="size-3.5" />
+                          <span>Follow Forum</span>
                         </>
                       )}
                     </button>
                   </div>
 
-                  <h3 className="mt-2 text-sm font-semibold text-stone-900 leading-snug">
-                    {forum.title}
-                  </h3>
-
-                  <p className="mt-1 line-clamp-2 text-xs text-stone-500">
-                    {forum.description}
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-stone-400">
-                    <span>ISBN: {forum.isbn}</span>
-                    <span>•</span>
-                    <span className="font-mono text-stone-500">{forum.workId}</span>
-                    <span>•</span>
-                    <span>{forum.comments.length} komentar</span>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* Selected Forum Detail & Discussion Feed (Right Column) */}
-        <div className="lg:col-span-7">
-          {selectedForum ? (
-            <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm space-y-5">
-              {/* Forum Header Info */}
-              <div className="border-b border-stone-100 pb-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex items-center gap-1.5 rounded-md bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-700">
-                      <BookOpen className="size-3.5 text-stone-500" />
-                      <span>{selectedForum.bookTitle}</span>
-                    </span>
-                    <span className="rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-mono font-medium text-violet-700">
-                      WorkID: {selectedForum.workId}
-                    </span>
-                  </div>
-
-                  <button
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      selectedForum.followed
-                        ? "border border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
-                        : "bg-[#e85c5c] text-white hover:bg-rose-600"
-                    }`}
-                    onClick={() => onToggleFollow(selectedForum.id)}
-                    type="button"
-                  >
-                    {selectedForum.followed ? (
-                      <>
-                        <Check className="size-3.5" />
-                        <span>Following (Tersimpan di Pod)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="size-3.5" />
-                        <span>Follow Forum</span>
-                      </>
+                  <div className="mt-3 flex gap-4">
+                    {selectedForum.bookCoverUrl && (
+                      <img
+                        alt={`Sampul ${selectedForum.bookTitle}`}
+                        className="h-20 w-14 shrink-0 rounded object-cover shadow-sm"
+                        src={selectedForum.bookCoverUrl}
+                      />
                     )}
-                  </button>
-                </div>
-
-                <h2 className="mt-3 text-lg font-bold text-stone-900">
-                  {selectedForum.title}
-                </h2>
-
-                <p className="mt-2 text-xs text-stone-600 leading-relaxed">
-                  {selectedForum.description}
-                </p>
-
-                {/* Pod URI Info Box */}
-                <div className="mt-3 rounded-lg bg-stone-50 p-2.5 text-[11px] text-stone-500 space-y-1">
-                  <div>
-                    <strong className="text-stone-700">Pod Resource:</strong>{" "}
-                    <code className="text-[10px] bg-stone-200/60 px-1 py-0.5 rounded">
-                      /forums/{selectedForum.slug}.ttl
-                    </code>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="m-0 text-lg font-bold text-stone-900">
+                        {selectedForum.title}
+                      </h2>
+                      <p className="mt-1.5 text-xs text-stone-600 leading-relaxed">
+                        {selectedForum.description || "Tidak ada deskripsi topik."}
+                      </p>
+                    </div>
                   </div>
-                  <div className="truncate">
-                    <strong className="text-stone-700">Pembuat Forum:</strong>{" "}
-                    <span className="text-stone-600 font-mono text-[10px]">{selectedForum.creatorWebId}</span>
-                  </div>
-                </div>
-              </div>
 
-              {/* Discussion Feed / Comments Section */}
-              <div>
-                <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-500 mb-3">
-                  <MessageSquare className="size-3.5" />
-                  <span>Diskusi Lintas Pengguna ({selectedForum.comments.length})</span>
-                </h4>
-
-                <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                  {selectedForum.comments.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-stone-400 italic">
-                      Belum ada komentar di forum ini. Jadilah yang pertama berdiskusi!
-                    </p>
-                  ) : (
-                    selectedForum.comments.map((comment) => (
-                      <div
-                        key={comment.id}
-                        className="rounded-lg bg-stone-50 border border-stone-100 p-3 text-xs"
+                  {/* Pod Resource Metadata */}
+                  <div className="mt-4 rounded-lg bg-stone-50 p-2.5 text-[11px] text-stone-500 space-y-1">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <strong className="shrink-0 text-stone-700">
+                        Pod Resource:
+                      </strong>
+                      <a
+                        className="truncate font-mono text-[10px] text-rose-700 underline underline-offset-2"
+                        href={selectedForum.forumUri}
+                        rel="noreferrer"
+                        target="_blank"
                       >
-                        <div className="flex items-center justify-between text-[10px] text-stone-400 mb-1">
-                          <span className="font-semibold text-stone-700">
-                            {comment.authorName}
-                          </span>
-                          <span>
-                            {new Date(comment.createdAt).toLocaleDateString("id-ID", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-                        </div>
-                        <p className="text-stone-800 leading-relaxed">
-                          {comment.content}
-                        </p>
-                        <p className="mt-1 font-mono text-[9px] text-stone-400 truncate">
-                          {comment.authorWebId}
-                        </p>
+                        {selectedForum.forumUri}
+                      </a>
+                    </div>
+                    {selectedForum.creatorWebId && (
+                      <div className="truncate">
+                        <strong className="text-stone-700">Pembuat:</strong>{" "}
+                        <span className="font-mono text-[10px] text-stone-600">
+                          {selectedForum.creatorWebId}
+                        </span>
                       </div>
-                    ))
-                  )}
+                    )}
+                  </div>
                 </div>
 
-                {/* Add Comment Input Form */}
-                <form className="mt-4 flex gap-2" onSubmit={handleSendComment}>
-                  <input
-                    className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none"
-                    onChange={(e) => setCommentInput(e.target.value)}
-                    placeholder="Tulis pendapat atau pertanyaanmu..."
-                    type="text"
-                    value={commentInput}
-                  />
-                  <button
-                    className="flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 focus:outline-none"
-                    type="submit"
-                  >
-                    <span>Kirim</span>
-                    <Send className="size-3.5" />
-                  </button>
-                </form>
+                {/* Discussion Feed / Comments */}
+                <div>
+                  <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-500 mb-3">
+                    <MessageSquare className="size-3.5" />
+                    <span>
+                      Diskusi Lintas Pengguna ({(selectedForum.comments || []).length})
+                    </span>
+                  </h4>
+
+                  <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                    {!selectedForum.comments ||
+                    selectedForum.comments.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-stone-400 italic">
+                        Belum ada komentar di forum ini. Jadilah yang pertama berdiskusi.
+                      </p>
+                    ) : (
+                      selectedForum.comments.map((comment) => (
+                        <div
+                          key={comment.id}
+                          className="rounded-lg bg-stone-50 border border-stone-100 p-3 text-xs"
+                        >
+                          <div className="flex items-center justify-between text-[10px] text-stone-400 mb-1">
+                            <span className="font-semibold text-stone-700">
+                              {comment.authorWebId === currentWebId
+                                ? `${formatAuthorLabel(comment.authorWebId)} (Anda)`
+                                : formatAuthorLabel(comment.authorWebId)}
+                            </span>
+                            {comment.createdAt && (
+                              <span>
+                                {new Date(comment.createdAt).toLocaleString(
+                                  "id-ID",
+                                  {
+                                    dateStyle: "short",
+                                    timeStyle: "short",
+                                  },
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-stone-800 leading-relaxed">
+                            {comment.content}
+                          </p>
+                          {comment.authorWebId && (
+                            <p className="mt-1 font-mono text-[9px] text-stone-400 truncate">
+                              {comment.authorWebId}
+                            </p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {commentError && (
+                    <p className="mt-2 text-xs text-red-700" role="alert">
+                      {commentError}
+                    </p>
+                  )}
+
+                  <form className="mt-4 flex gap-2" onSubmit={handleSendComment}>
+                    <input
+                      className="flex-1 rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none disabled:bg-stone-100"
+                      disabled={isPostingComment}
+                      onChange={(event) => setCommentInput(event.target.value)}
+                      placeholder="Tulis pendapat atau pertanyaanmu..."
+                      type="text"
+                      value={commentInput}
+                    />
+                    <button
+                      className="flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 focus:outline-none disabled:cursor-wait disabled:opacity-60"
+                      disabled={isPostingComment || !commentInput.trim()}
+                      type="submit"
+                    >
+                      <span>{isPostingComment ? "Mengirim..." : "Kirim"}</span>
+                      <Send className="size-3.5" />
+                    </button>
+                  </form>
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-stone-200 bg-white p-8 text-center text-xs text-stone-500">
-              Pilih forum di sebelah kiri untuk melihat detail diskusi.
-            </div>
-          )}
+            ) : (
+              <div className="rounded-xl border border-stone-200 bg-white p-8 text-center text-xs text-stone-500">
+                Pilih forum di sebelah kiri atau cari berdasarkan ISBN untuk mulai berdiskusi.
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Modal Buat Forum Baru */}
       {showCreateModal && (
         <div
+          aria-labelledby="create-forum-heading"
+          aria-modal="true"
           className="fixed inset-0 z-30 grid place-items-center bg-black/40 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowCreateModal(false);
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isCreating) {
+              setShowCreateModal(false);
+            }
           }}
+          role="dialog"
         >
           <form
             className="w-full max-w-md rounded-2xl border border-rose-100 bg-white p-5 shadow-2xl"
             onSubmit={handleCreateForum}
           >
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="m-0 text-base font-bold text-stone-900">
+              <h3
+                className="m-0 text-base font-bold text-stone-900"
+                id="create-forum-heading"
+              >
                 Buat Forum Diskusi Literatur
               </h3>
               <button
+                aria-label="Tutup modal"
                 className="grid size-7 place-items-center rounded-full text-stone-400 hover:bg-rose-50"
+                disabled={isCreating}
                 onClick={() => setShowCreateModal(false)}
                 type="button"
               >
@@ -378,15 +696,58 @@ export default function ForumView({ currentWebId, forums, onToggleFollow, onAddF
             </div>
 
             <div className="space-y-3">
+              {booksWithIsbn.length > 0 && (
+                <div>
+                  <span className="mb-1.5 block text-[11px] font-medium text-stone-600">
+                    Pilih cepat dari rak buku Anda:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                    {booksWithIsbn.map((book) => (
+                      <button
+                        key={book.id}
+                        className={`rounded-md border px-2 py-1 text-[11px] transition ${
+                          newIsbn === book.isbn
+                            ? "border-[#e85c5c] bg-rose-50 font-semibold text-rose-800"
+                            : "border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300"
+                        }`}
+                        onClick={() => setNewIsbn(book.isbn)}
+                        type="button"
+                      >
+                        {book.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-stone-700">
+                  ISBN-10 atau ISBN-13 Buku *
+                </span>
+                <input
+                  autoFocus
+                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-900 outline-none focus:border-rose-400 disabled:bg-stone-100"
+                  disabled={isCreating}
+                  onChange={(event) => setNewIsbn(event.target.value)}
+                  placeholder="cth: 9780140328721"
+                  required
+                  type="text"
+                  value={newIsbn}
+                />
+                <span className="mt-1 block text-[11px] text-stone-500">
+                  Open Library akan menukar ISBN ini menjadi WorkID &amp; judul buku otomatis.
+                </span>
+              </label>
+
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-stone-700">
                   Judul Forum Diskusi *
                 </span>
                 <input
-                  autoFocus
-                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-900 outline-none focus:border-rose-400"
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. Analisis Karakter & Plot Twist"
+                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-900 outline-none focus:border-rose-400 disabled:bg-stone-100"
+                  disabled={isCreating}
+                  onChange={(event) => setNewTitle(event.target.value)}
+                  placeholder="cth: Analisis Karakter & Pesan Moral"
                   required
                   type="text"
                   value={newTitle}
@@ -395,62 +756,44 @@ export default function ForumView({ currentWebId, forums, onToggleFollow, onAddF
 
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-stone-700">
-                  Judul Buku Terkait *
-                </span>
-                <input
-                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-900 outline-none focus:border-rose-400"
-                  onChange={(e) => setNewBookTitle(e.target.value)}
-                  placeholder="e.g. Laut Bercerita"
-                  required
-                  type="text"
-                  value={newBookTitle}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-stone-700">
-                  ISBN Buku (Untuk integrasi WorkID Open Library)
-                </span>
-                <input
-                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-900 outline-none focus:border-rose-400"
-                  onChange={(e) => setNewIsbn(e.target.value)}
-                  placeholder="e.g. 9786024246945"
-                  type="text"
-                  value={newIsbn}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-stone-700">
                   Deskripsi / Topik Bahasan
                 </span>
                 <textarea
-                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-900 outline-none focus:border-rose-400"
-                  onChange={(e) => setNewDesc(e.target.value)}
+                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-xs text-stone-900 outline-none focus:border-rose-400 disabled:bg-stone-100"
+                  disabled={isCreating}
+                  onChange={(event) => setNewDesc(event.target.value)}
                   placeholder="Jelaskan topik yang ingin dibahas dalam forum ini..."
                   rows={3}
                   value={newDesc}
                 />
               </label>
 
-              <div className="rounded-lg bg-stone-50 p-2 text-[10px] text-stone-500">
-                Resource forum akan disimpan di Pod Anda di path <code>/forums/&lt;slug&gt;.ttl</code> dan dipetakan ke <code>WorkID</code>.
+              <div className="rounded-lg bg-stone-50 p-2.5 text-[10px] text-stone-500 leading-relaxed">
+                Forum akan disimpan ke Pod Anda (<code>aula/forums/&lt;slug&gt;.ttl</code>) dan otomatis didaftarkan ke Indeks Forum (<code>WorkID → URI Forum</code>).
               </div>
             </div>
+
+            {createError && (
+              <p className="mt-3 text-xs text-red-700" role="alert">
+                {createError}
+              </p>
+            )}
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 className="rounded-lg px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                disabled={isCreating}
                 onClick={() => setShowCreateModal(false)}
                 type="button"
               >
                 Batal
               </button>
               <button
-                className="rounded-lg bg-[#e85c5c] px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-600"
+                className="rounded-lg bg-[#e85c5c] px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-600 disabled:cursor-wait disabled:opacity-60"
+                disabled={isCreating}
                 type="submit"
               >
-                Simpan ke Pod
+                {isCreating ? "Menyimpan ke Pod..." : "Simpan ke Pod & Indeks"}
               </button>
             </div>
           </form>

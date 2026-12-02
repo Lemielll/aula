@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquare, Plus, X } from "lucide-react";
-import { initialForums } from "../data/forumData.js";
+import { MessageSquare, Plus, Users, X } from "lucide-react";
 import BrandMark from "./BrandMark.jsx";
 import MediaCard from "./MediaCard.jsx";
 import ForumView from "./ForumView.jsx";
+import PeopleView from "./PeopleView.jsx";
 import { SearchIcon } from "./Icons.jsx";
 import { lookupOpenLibraryBook } from "../services/openLibrary.js";
 import { usePodBooks } from "../hooks/usePodBooks.js";
+import { usePodForums } from "../hooks/usePodForums.js";
+import { usePodPeople } from "../hooks/usePodPeople.js";
 import { useSolidAvatar } from "../hooks/useSolidAvatar.js";
-
-const FORUM_STORAGE_KEY = "aula.forums.v1";
 
 function getWebIdInitial(webId) {
   try {
@@ -19,21 +19,11 @@ function getWebIdInitial(webId) {
   }
 }
 
-function loadStoredForums() {
-  try {
-    const raw = window.localStorage.getItem(FORUM_STORAGE_KEY);
-    if (!raw) return initialForums;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : initialForums;
-  } catch {
-    return initialForums;
-  }
-}
-
 export default function Dashboard({ webId, onLogout }) {
   const {
     books: items,
     setBooks: setItems,
+    documentUrl: booksDocumentUrl,
     isLoading: isLoadingBooks,
     loadError,
     saveError,
@@ -41,9 +31,11 @@ export default function Dashboard({ webId, onLogout }) {
     retryLoad,
     retrySave,
   } = usePodBooks(webId);
+  const forumState = usePodForums(webId);
+  const peopleState = usePodPeople(webId, booksDocumentUrl);
   const { avatarUrl, error: avatarError } = useSolidAvatar(webId);
-  const [forums, setForums] = useState(loadStoredForums);
-  const [view, setView] = useState("watch"); // 'watch' | 'collection' | 'forums'
+  const [view, setView] = useState("watch"); // 'watch' | 'collection' | 'forums' | 'people'
+  const isBookView = view === "watch" || view === "collection";
   const [query, setQuery] = useState("");
   const [genreFilter, setGenreFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("recent");
@@ -60,14 +52,6 @@ export default function Dashboard({ webId, onLogout }) {
   }, [avatarUrl]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(FORUM_STORAGE_KEY, JSON.stringify(forums));
-    } catch {
-      // Ignore storage quota / private mode errors
-    }
-  }, [forums]);
-
-  useEffect(() => {
     function handleShortcut(event) {
       const target = event.target;
       const isEditing =
@@ -81,7 +65,8 @@ export default function Dashboard({ webId, onLogout }) {
         !event.metaKey &&
         !event.altKey &&
         !isEditing &&
-        !showAddModal
+        !showAddModal &&
+        isBookView
       ) {
         event.preventDefault();
         searchRef.current?.focus();
@@ -96,7 +81,7 @@ export default function Dashboard({ webId, onLogout }) {
 
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [showAddModal]);
+  }, [isBookView, showAddModal]);
 
   const genres = useMemo(() => {
     const unique = new Set(items.map((item) => item.genre));
@@ -170,28 +155,6 @@ export default function Dashboard({ webId, onLogout }) {
     }
   }
 
-  function handleToggleForumFollow(forumId) {
-    setForums((current) =>
-      current.map((forum) =>
-        forum.id === forumId ? { ...forum, followed: !forum.followed } : forum,
-      ),
-    );
-  }
-
-  function handleAddForum(newForum) {
-    setForums((current) => [newForum, ...current]);
-  }
-
-  function handleAddComment(forumId, newComment) {
-    setForums((current) =>
-      current.map((forum) =>
-        forum.id === forumId
-          ? { ...forum, comments: [...forum.comments, newComment] }
-          : forum,
-      ),
-    );
-  }
-
   return (
     <main className="min-h-screen bg-[#fff7f7] px-4 pb-16 pt-3 text-[#242323] sm:px-7 lg:px-[3.6vw]">
       <header className="mx-auto flex min-h-16 max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-2">
@@ -204,28 +167,30 @@ export default function Dashboard({ webId, onLogout }) {
           <span>Aula</span>
         </a>
 
-        <label className="order-3 flex h-10 w-full min-w-0 items-center gap-2.5 text-stone-500 md:order-none md:h-11 md:max-w-[520px] md:flex-1">
-          <SearchIcon className="size-[19px] shrink-0" />
-          <input
-            ref={searchRef}
-            aria-label="Search your book history"
-            className="min-w-0 flex-1 bg-transparent py-2 text-sm text-stone-800 outline-none placeholder:text-stone-400"
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={'Press "s" to search books'}
-            type="search"
-            value={query}
-          />
-          {query && (
-            <button
-              aria-label="Clear search"
-              className="grid size-7 shrink-0 place-items-center rounded-full bg-transparent text-stone-500 hover:bg-rose-100"
-              onClick={() => setQuery("")}
-              type="button"
-            >
-              <X className="size-4" />
-            </button>
-          )}
-        </label>
+        {isBookView && (
+          <label className="order-3 flex h-10 w-full min-w-0 items-center gap-2.5 text-stone-500 md:order-none md:h-11 md:max-w-[520px] md:flex-1">
+            <SearchIcon className="size-[19px] shrink-0" />
+            <input
+              ref={searchRef}
+              aria-label="Search your book history"
+              className="min-w-0 flex-1 bg-transparent py-2 text-sm text-stone-800 outline-none placeholder:text-stone-400"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={'Press "s" to search books'}
+              type="search"
+              value={query}
+            />
+            {query && (
+              <button
+                aria-label="Clear search"
+                className="grid size-7 shrink-0 place-items-center rounded-full bg-transparent text-stone-500 hover:bg-rose-100"
+                onClick={() => setQuery("")}
+                type="button"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </label>
+        )}
 
         <div className="order-1 ml-auto flex items-center gap-2 sm:gap-4">
           <button
@@ -249,6 +214,18 @@ export default function Dashboard({ webId, onLogout }) {
             type="button"
           >
             Book History
+          </button>
+          <button
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              view === "people"
+                ? "bg-rose-100 text-rose-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+            onClick={() => setView("people")}
+            type="button"
+          >
+            <Users className="size-3.5" />
+            <span>Pembaca</span>
           </button>
           <button
             className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
@@ -306,10 +283,11 @@ export default function Dashboard({ webId, onLogout }) {
         </div>
       </header>
 
-      {(isLoadingBooks ||
-        loadError ||
-        saveError ||
-        saveStatus === "saving") && (
+      {isBookView &&
+        (isLoadingBooks ||
+          loadError ||
+          saveError ||
+          saveStatus === "saving") && (
         <div
           aria-live="polite"
           className={`mx-auto mt-3 flex max-w-[1440px] flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
@@ -346,11 +324,15 @@ export default function Dashboard({ webId, onLogout }) {
       >
         {view === "forums" ? (
           <ForumView
-            currentWebId={webId || "https://anonymous.solidcommunity.net/profile/card#me"}
-            forums={forums}
-            onAddComment={handleAddComment}
-            onAddForum={handleAddForum}
-            onToggleFollow={handleToggleForumFollow}
+            books={items}
+            currentWebId={webId}
+            forumState={forumState}
+          />
+        ) : view === "people" ? (
+          <PeopleView
+            booksDocumentUrl={booksDocumentUrl}
+            currentWebId={webId}
+            peopleState={peopleState}
           />
         ) : (
           <>
