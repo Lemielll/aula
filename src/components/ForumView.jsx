@@ -50,7 +50,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
 
   const [isbnQuery, setIsbnQuery] = useState("");
   const [textFilter, setTextFilter] = useState("");
-  const [activeTab, setActiveTab] = useState("all"); // 'all' | 'followed'
+  const [activeTab, setActiveTab] = useState("all");
   const [selectedForumUri, setSelectedForumUri] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
@@ -87,6 +87,9 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
       if (activeTab === "followed" && !forum.followed) {
         return false;
       }
+      if (activeTab === "created" && forum.creatorWebId !== currentWebId) {
+        return false;
+      }
       if (!q) return true;
       return [
         forum.title,
@@ -98,7 +101,10 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(q));
     });
-  }, [activeTab, forums, isbnSearchResult, textFilter]);
+  }, [activeTab, currentWebId, forums, isbnSearchResult, textFilter]);
+  const createdForumCount = forums.filter(
+    (forum) => forum.creatorWebId === currentWebId,
+  ).length;
 
   const selectedForum =
     visibleForums.find((forum) => forum.forumUri === selectedForumUri) ||
@@ -339,7 +345,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
 
       {/* Filter Tabs & Local Text Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-lg bg-stone-200/60 p-1 text-xs font-medium">
+        <div className="flex flex-wrap rounded-lg bg-stone-200/60 p-1 text-xs font-medium">
           <button
             className={`rounded-md px-3 py-1.5 transition ${
               activeTab === "all"
@@ -361,6 +367,17 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
             type="button"
           >
             Forum yang Diikuti ({followedCount})
+          </button>
+          <button
+            className={`rounded-md px-3 py-1.5 transition ${
+              activeTab === "created"
+                ? "bg-white text-stone-900 shadow-sm"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+            onClick={() => setActiveTab("created")}
+            type="button"
+          >
+            Forum yang Saya Buat ({createdForumCount})
           </button>
         </div>
 
@@ -413,6 +430,8 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                     ? `Belum ada forum di Indeks Forum untuk WorkID ${isbnSearchResult.book.workId} (${isbnSearchResult.book.title}).`
                     : activeTab === "followed"
                       ? "Anda belum mengikuti forum diskusi apa pun."
+                      : activeTab === "created"
+                        ? "Anda belum membuat forum diskusi."
                       : "Belum ada forum diskusi yang terdaftar di Indeks Forum."}
                 </p>
                 <button
@@ -533,49 +552,51 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                       )}
                     </div>
 
-                    <button
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                        selectedForum.followed
-                          ? "border border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
-                          : "bg-[#e85c5c] text-white hover:bg-rose-600"
-                      }`}
-                      onClick={() => toggleFollowForum(selectedForum)}
-                      type="button"
-                    >
-                      {selectedForum.followed ? (
-                        <>
-                          <Check className="size-3.5" />
-                          <span>Following (Pod)</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="size-3.5" />
-                          <span>Follow Forum</span>
-                        </>
-                      )}
-                    </button>
-                    {selectedForum.creatorWebId === currentWebId &&
-                      typeof selectedForum.closed === "boolean" && (
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
-                        className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-wait disabled:opacity-60"
-                        disabled={updatingForumUri === selectedForum.forumUri}
-                        onClick={() => handleToggleForumClosed(selectedForum)}
+                        className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          selectedForum.followed
+                            ? "border border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
+                            : "bg-[#e85c5c] text-white hover:bg-rose-600"
+                        }`}
+                        onClick={() => toggleFollowForum(selectedForum)}
                         type="button"
                       >
-                        {selectedForum.closed ? (
-                          <LockOpen className="size-3.5" />
+                        {selectedForum.followed ? (
+                          <>
+                            <Check className="size-3.5" />
+                            <span>Following (Pod)</span>
+                          </>
                         ) : (
-                          <Lock className="size-3.5" />
+                          <>
+                            <Plus className="size-3.5" />
+                            <span>Follow Forum</span>
+                          </>
                         )}
-                        <span>
-                          {updatingForumUri === selectedForum.forumUri
-                            ? "Memperbarui..."
-                            : selectedForum.closed
-                              ? "Buka Kembali"
-                              : "Tutup Forum"}
-                        </span>
                       </button>
-                    )}
+                      {selectedForum.creatorWebId === currentWebId &&
+                        typeof selectedForum.closed === "boolean" && (
+                          <button
+                            className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-wait disabled:opacity-60"
+                            disabled={updatingForumUri === selectedForum.forumUri}
+                            onClick={() => handleToggleForumClosed(selectedForum)}
+                            type="button"
+                          >
+                            {selectedForum.closed ? (
+                              <LockOpen className="size-3.5" />
+                            ) : (
+                              <Lock className="size-3.5" />
+                            )}
+                            <span>
+                              {updatingForumUri === selectedForum.forumUri
+                                ? "Memperbarui..."
+                                : selectedForum.closed
+                                  ? "Buka Kembali"
+                                  : "Tutup Forum"}
+                            </span>
+                          </button>
+                        )}
+                    </div>
                   </div>
 
                   <div className="mt-3 flex gap-4">
