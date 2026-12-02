@@ -1,25 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare, Plus, X } from "lucide-react";
-import { mediaItems as initialMediaItems } from "../data/mediaItems.js";
 import { initialForums } from "../data/forumData.js";
 import BrandMark from "./BrandMark.jsx";
-import MediaCard, { ART_OPTIONS } from "./MediaCard.jsx";
+import MediaCard from "./MediaCard.jsx";
 import ForumView from "./ForumView.jsx";
 import { SearchIcon } from "./Icons.jsx";
+import { lookupOpenLibraryBook } from "../services/openLibrary.js";
+import { usePodBooks } from "../hooks/usePodBooks.js";
 
-const STORAGE_KEY = "aula.bookHistory.v1";
 const FORUM_STORAGE_KEY = "aula.forums.v1";
-
-function loadStoredItems() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return initialMediaItems;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : initialMediaItems;
-  } catch {
-    return initialMediaItems;
-  }
-}
 
 function loadStoredForums() {
   try {
@@ -33,7 +22,17 @@ function loadStoredForums() {
 }
 
 export default function Dashboard({ webId, onLogout }) {
-  const [items, setItems] = useState(loadStoredItems);
+  const {
+    books: items,
+    setBooks: setItems,
+    documentUrl,
+    isLoading: isLoadingBooks,
+    loadError,
+    saveError,
+    saveStatus,
+    retryLoad,
+    retrySave,
+  } = usePodBooks(webId);
   const [forums, setForums] = useState(loadStoredForums);
   const [view, setView] = useState("watch"); // 'watch' | 'collection' | 'forums'
   const [query, setQuery] = useState("");
@@ -41,20 +40,10 @@ export default function Dashboard({ webId, onLogout }) {
   const [sortBy, setSortBy] = useState("recent");
   const [showAccount, setShowAccount] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newYear, setNewYear] = useState(String(new Date().getFullYear()));
-  const [newGenre, setNewGenre] = useState("DRAMA");
-  const [newArt, setNewArt] = useState(ART_OPTIONS[0]);
-  const [newWatchNext, setNewWatchNext] = useState(true);
+  const [newIsbn, setNewIsbn] = useState("");
+  const [isAddingBook, setIsAddingBook] = useState(false);
+  const [addBookError, setAddBookError] = useState(null);
   const searchRef = useRef(null);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-    } catch {
-      // Ignore storage quota / private mode errors
-    }
-  }, [items]);
 
   useEffect(() => {
     try {
@@ -130,27 +119,41 @@ export default function Dashboard({ webId, onLogout }) {
     setItems((current) => current.filter((item) => item.id !== id));
   }
 
-  function handleAddItem(event) {
+  async function handleAddItem(event) {
     event.preventDefault();
-    const trimmedTitle = newTitle.trim();
-    if (!trimmedTitle) return;
+    setIsAddingBook(true);
+    setAddBookError(null);
+    try {
+      const book = await lookupOpenLibraryBook(newIsbn);
+      if (items.some((item) => item.isbn === book.isbn)) {
+        throw new Error("This ISBN is already in your book history.");
+      }
 
-    const parsedYear = Number.parseInt(newYear, 10);
-    const maxAdded = items.reduce((max, item) => Math.max(max, item.added), 0);
+      const maxAdded = items.reduce(
+        (max, item) => Math.max(max, item.added || 0),
+        0,
+      );
 
-    const created = {
-      id: `${trimmedTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now()}`,
-      title: trimmedTitle,
-      year: Number.isFinite(parsedYear) ? parsedYear : new Date().getFullYear(),
-      genre: (newGenre.trim() || "DRAMA").toUpperCase(),
-      art: newArt,
-      added: maxAdded + 1,
-      watchNext: newWatchNext,
-    };
+      const created = {
+        id: `${book.isbn}-${Date.now()}`,
+        ...book,
+        genre: book.genres[0] || "Uncategorized",
+        added: maxAdded + 1,
+        watchNext: true,
+      };
 
-    setItems((current) => [created, ...current]);
-    setNewTitle("");
-    setShowAddModal(false);
+      setItems((current) => [created, ...current]);
+      setNewIsbn("");
+      setShowAddModal(false);
+    } catch (error) {
+      setAddBookError(
+        error instanceof Error
+          ? error.message
+          : "Could not look up this ISBN. Please try again.",
+      );
+    } finally {
+      setIsAddingBook(false);
+    }
   }
 
   function handleToggleForumFollow(forumId) {
@@ -275,6 +278,49 @@ export default function Dashboard({ webId, onLogout }) {
         </div>
       </header>
 
+      <div
+        aria-live="polite"
+        className={`mx-auto mt-3 flex max-w-[1440px] flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
+          loadError || saveError
+            ? "bg-red-50 text-red-800"
+            : "bg-white/70 text-stone-500"
+        }`}
+        role={loadError || saveError ? "alert" : "status"}
+      >
+        {isLoadingBooks ? (
+          <span>Connecting to your Solid Pod...</span>
+        ) : loadError ? (
+          <span>Could not read the book list from your Pod.</span>
+        ) : saveError ? (
+          <>
+            <span>Could not save your book list to the Pod: {saveError}</span>
+            <button
+              className="shrink-0 font-semibold underline underline-offset-2"
+              onClick={retrySave}
+              type="button"
+            >
+              Retry save
+            </button>
+          </>
+        ) : saveStatus === "saving" ? (
+          <span>Saving books to your Solid Pod...</span>
+        ) : (
+          <>
+            <span>Books are stored in your Solid Pod.</span>
+            {documentUrl && (
+              <a
+                className="font-semibold text-rose-700 underline underline-offset-2 hover:text-rose-900"
+                href={documentUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                View Pod data
+              </a>
+            )}
+          </>
+        )}
+      </div>
+
       <section
         aria-labelledby="dashboard-title"
         className="mx-auto mt-7 max-w-[1440px]"
@@ -326,7 +372,8 @@ export default function Dashboard({ webId, onLogout }) {
                   </select>
                 </label>
                 <button
-                  className="flex items-center gap-1.5 rounded-lg bg-[#e85c5c] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500"
+                  className="flex items-center gap-1.5 rounded-lg bg-[#e85c5c] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 disabled:cursor-wait disabled:opacity-50"
+                  disabled={isLoadingBooks || Boolean(loadError)}
                   onClick={() => setShowAddModal(true)}
                   type="button"
                 >
@@ -336,7 +383,22 @@ export default function Dashboard({ webId, onLogout }) {
               </div>
             </div>
 
-            {visibleItems.length > 0 ? (
+            {isLoadingBooks ? (
+              <p className="px-3 py-10 text-center text-sm text-stone-500">
+                Loading your books from your Solid Pod...
+              </p>
+            ) : loadError ? (
+              <div className="px-3 py-10 text-center">
+                <p className="text-sm text-red-700">{loadError}</p>
+                <button
+                  className="mt-3 rounded-lg bg-rose-100 px-3 py-2 text-xs font-semibold text-rose-900 hover:bg-rose-200"
+                  onClick={retryLoad}
+                  type="button"
+                >
+                  Retry loading Pod books
+                </button>
+              </div>
+            ) : visibleItems.length > 0 ? (
               <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 md:grid-cols-4 lg:grid-cols-5 lg:gap-x-5">
                 {visibleItems.map((item) => (
                   <MediaCard
@@ -394,74 +456,30 @@ export default function Dashboard({ webId, onLogout }) {
             <div className="space-y-3">
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-stone-700">
-                  Book title
+                  ISBN-10 or ISBN-13
                 </span>
                 <input
+                  autoComplete="off"
                   autoFocus
-                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-900 outline-none focus:border-rose-400"
-                  onChange={(event) => setNewTitle(event.target.value)}
-                  placeholder="e.g. Negeri 5 Menara"
+                  className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-900 outline-none focus:border-rose-400 disabled:bg-stone-100"
+                  disabled={isAddingBook}
+                  onChange={(event) => setNewIsbn(event.target.value)}
+                  placeholder="e.g. 9780140328721"
                   required
                   type="text"
-                  value={newTitle}
+                  value={newIsbn}
                 />
-              </label>
-
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-stone-700">
-                    Year
-                  </span>
-                  <input
-                    className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-900 outline-none focus:border-rose-400"
-                    max={2100}
-                    min={1900}
-                    onChange={(event) => setNewYear(event.target.value)}
-                    type="number"
-                    value={newYear}
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-stone-700">
-                    Genre
-                  </span>
-                  <input
-                    className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm uppercase text-stone-900 outline-none focus:border-rose-400"
-                    onChange={(event) => setNewGenre(event.target.value)}
-                    placeholder="FICTION"
-                    type="text"
-                    value={newGenre}
-                  />
-                </label>
-              </div>
-
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-stone-700">
-                  Cover style
+                <span className="mt-1 block text-[11px] text-stone-500">
+                  Open Library will find the title, genre, year, cover and WorkID.
                 </span>
-                <select
-                  className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm capitalize text-stone-900 outline-none focus:border-rose-400"
-                  onChange={(event) => setNewArt(event.target.value)}
-                  value={newArt}
-                >
-                  {ART_OPTIONS.map((art) => (
-                    <option key={art} value={art}>
-                      {art}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="flex items-center gap-2 pt-1 text-xs font-medium text-stone-700">
-                <input
-                  checked={newWatchNext}
-                  className="size-4 accent-[#e85c5c]"
-                  onChange={(event) => setNewWatchNext(event.target.checked)}
-                  type="checkbox"
-                />
-                Add to Reading List
               </label>
             </div>
+
+            {addBookError && (
+              <p className="mt-3 text-xs text-red-700" role="alert">
+                {addBookError}
+              </p>
+            )}
 
             <div className="mt-5 flex justify-end gap-2">
               <button
@@ -472,10 +490,11 @@ export default function Dashboard({ webId, onLogout }) {
                 Cancel
               </button>
               <button
-                className="rounded-lg bg-[#e85c5c] px-4 py-2 text-xs font-semibold text-white hover:bg-rose-600"
+                className="rounded-lg bg-[#e85c5c] px-4 py-2 text-xs font-semibold text-white hover:bg-rose-600 disabled:cursor-wait disabled:opacity-60"
+                disabled={isAddingBook}
                 type="submit"
               >
-                Save book
+                {isAddingBook ? "Finding book..." : "Add book"}
               </button>
             </div>
           </form>

@@ -18,9 +18,15 @@ and handles the OIDC callback at the app root.
 No client secret or backend auth server is needed. The Solid authentication
 session is managed by `@inrupt/solid-client-authn-browser` in the browser.
 
-After sign-in, the dashboard shows a sample watch-next list with local search,
-sorting, and a collection view. The sample titles are UI placeholders; they are
-not yet read from or saved to the user's Solid Pod.
+After sign-in, the dashboard reads the user's books from
+`aula/books.ttl` in their Solid Pod. Adding a book uses its ISBN to retrieve
+metadata from Open Library, then saves the book and its Reading List state to
+the Pod. Existing browser-stored books are migrated on first load. The
+dashboard reports Pod read/write errors instead of silently switching to
+browser-only book storage. Forum data remains local to the browser.
+
+The Solid account must have a linked Pod and grant the app permission to read
+and write the `aula` container. Pod storage is tied to the signed-in WebID.
 
 ## Code layout
 

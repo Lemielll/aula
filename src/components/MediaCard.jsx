@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { WatchIcon } from "./Icons.jsx";
 
@@ -35,25 +35,50 @@ const posterShapes = {
 export const ART_OPTIONS = Object.keys(posterBackgrounds);
 
 export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
+  const [coverFailed, setCoverFailed] = useState(false);
   const bgClass = posterBackgrounds[item.art] ?? posterBackgrounds.garden;
   const shapeClass = posterShapes[item.art] ?? posterShapes.garden;
+  const genres = item.genres?.length ? item.genres.join(" · ") : item.genre;
+  const hasCover = item.coverUrl && !coverFailed;
 
   return (
     <article className="group min-w-0">
       <div
         className={`relative isolate flex aspect-[2/3] flex-col justify-between overflow-hidden bg-gradient-to-br text-white ${bgClass}`}
       >
-        <div
-          aria-hidden="true"
-          className={`absolute z-0 border border-white/30 shadow-xl ${shapeClass}`}
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 z-0 h-2/3 bg-gradient-to-t from-black/80 to-transparent"
-        />
-        <span className="relative z-10 ml-2.5 mt-3 text-[7px] font-bold tracking-[1.6px] text-white/85">
-          AULA BOOKSHELF
-        </span>
+        {hasCover ? (
+          <img
+            alt={`Cover of ${item.title}`}
+            className="absolute inset-0 size-full object-cover"
+            onError={() => setCoverFailed(true)}
+            src={item.coverUrl}
+          />
+        ) : (
+          <>
+            <div
+              aria-hidden="true"
+              className={`absolute z-0 border border-white/30 shadow-xl ${shapeClass}`}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 z-0 h-2/3 bg-gradient-to-t from-black/80 to-transparent"
+            />
+            <span className="relative z-10 ml-2.5 mt-3 text-[7px] font-bold tracking-[1.6px] text-white/85">
+              AULA BOOKSHELF
+            </span>
+            <div className="relative z-10 px-3 pb-3.5 [text-shadow:0_1px_8px_rgb(0_0_0/35%)]">
+              <span className="mb-1.5 block text-[7px] font-bold tracking-[1.5px] text-white/85">
+                {genres}
+              </span>
+              <h2 className="m-0 text-[clamp(14px,1.7vw,22px)] font-extrabold uppercase leading-none tracking-tight">
+                {item.title}
+              </h2>
+              <small className="mt-2 block text-[9px] text-white/80">
+                {item.year || "Year unknown"}
+              </small>
+            </div>
+          </>
+        )}
         <button
           aria-label={
             item.watchNext
@@ -72,17 +97,6 @@ export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
         >
           <WatchIcon className="size-4" />
         </button>
-        <div className="relative z-10 px-3 pb-3.5 [text-shadow:0_1px_8px_rgb(0_0_0/35%)]">
-          <span className="mb-1.5 block text-[7px] font-bold tracking-[1.5px] text-white/85">
-            {item.genre}
-          </span>
-          <h2 className="m-0 text-[clamp(14px,1.7vw,22px)] font-extrabold uppercase leading-none tracking-tight">
-            {item.title}
-          </h2>
-          <small className="mt-2 block text-[9px] text-white/80">
-            {item.year}
-          </small>
-        </div>
       </div>
       <div className="mt-2.5 flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -90,8 +104,24 @@ export default function MediaCard({ item, onToggleWatchNext, onRemove }) {
             {item.title}
           </p>
           <p className="mb-0 mt-0.5 text-[10px] text-stone-400">
-            {item.genre} · {item.year}
+            {genres || "Uncategorized"}
+            {item.year ? ` · ${item.year}` : ""}
           </p>
+          {item.workId && (
+            <a
+              className="mt-1 inline-block text-[10px] text-rose-700 underline decoration-rose-200 underline-offset-2 hover:text-rose-900"
+              href={`https://openlibrary.org/works/${encodeURIComponent(item.workId)}`}
+              rel="noreferrer"
+              target="_blank"
+            >
+              WorkID: {item.workId}
+            </a>
+          )}
+          {item.isbn && (
+            <p className="mb-0 mt-0.5 text-[10px] text-stone-400">
+              ISBN: {item.isbn}
+            </p>
+          )}
         </div>
         {onRemove && (
           <button
