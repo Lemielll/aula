@@ -7,8 +7,17 @@ import ForumView from "./ForumView.jsx";
 import { SearchIcon } from "./Icons.jsx";
 import { lookupOpenLibraryBook } from "../services/openLibrary.js";
 import { usePodBooks } from "../hooks/usePodBooks.js";
+import { useSolidAvatar } from "../hooks/useSolidAvatar.js";
 
 const FORUM_STORAGE_KEY = "aula.forums.v1";
+
+function getWebIdInitial(webId) {
+  try {
+    return new URL(webId).hostname.split(".")[0].charAt(0).toUpperCase() || "A";
+  } catch {
+    return "A";
+  }
+}
 
 function loadStoredForums() {
   try {
@@ -25,7 +34,6 @@ export default function Dashboard({ webId, onLogout }) {
   const {
     books: items,
     setBooks: setItems,
-    documentUrl,
     isLoading: isLoadingBooks,
     loadError,
     saveError,
@@ -33,6 +41,7 @@ export default function Dashboard({ webId, onLogout }) {
     retryLoad,
     retrySave,
   } = usePodBooks(webId);
+  const { avatarUrl, error: avatarError } = useSolidAvatar(webId);
   const [forums, setForums] = useState(loadStoredForums);
   const [view, setView] = useState("watch"); // 'watch' | 'collection' | 'forums'
   const [query, setQuery] = useState("");
@@ -43,7 +52,12 @@ export default function Dashboard({ webId, onLogout }) {
   const [newIsbn, setNewIsbn] = useState("");
   const [isAddingBook, setIsAddingBook] = useState(false);
   const [addBookError, setAddBookError] = useState(null);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const searchRef = useRef(null);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [avatarUrl]);
 
   useEffect(() => {
     try {
@@ -252,19 +266,33 @@ export default function Dashboard({ webId, onLogout }) {
             <button
               aria-expanded={showAccount}
               aria-label="Account menu"
-              className="grid size-11 place-items-center rounded-full border-2 border-white bg-gradient-to-br from-indigo-950 via-teal-700 to-orange-200 text-xs font-bold text-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500"
+              className="relative grid size-11 place-items-center overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-indigo-950 via-teal-700 to-orange-200 text-xs font-bold text-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500"
               onClick={() => setShowAccount((visible) => !visible)}
               type="button"
             >
-              <span className="grid size-6 place-items-center rounded-full bg-black/25">
-                A
-              </span>
+              {avatarUrl && !avatarLoadFailed ? (
+                <img
+                  alt="Solid profile"
+                  className="absolute inset-0 size-full object-cover"
+                  onError={() => setAvatarLoadFailed(true)}
+                  src={avatarUrl}
+                />
+              ) : (
+                <span className="grid size-6 place-items-center rounded-full bg-black/25">
+                  {getWebIdInitial(webId)}
+                </span>
+              )}
             </button>
             {showAccount && (
               <div className="absolute right-0 top-[calc(100%+10px)] z-20 w-[min(300px,calc(100vw-40px))] rounded-xl border border-rose-100 bg-white p-3 shadow-xl">
                 <p className="mb-3 mt-1 break-all px-1 text-[11px] leading-relaxed text-stone-500">
                   {webId}
                 </p>
+                {avatarError && (
+                  <p className="mb-3 px-1 text-[11px] text-stone-500" role="status">
+                    {avatarError}
+                  </p>
+                )}
                 <button
                   className="w-full rounded-lg bg-rose-50 px-3 py-2 text-left text-xs font-medium text-rose-800 hover:bg-rose-100"
                   onClick={onLogout}
@@ -278,48 +306,39 @@ export default function Dashboard({ webId, onLogout }) {
         </div>
       </header>
 
-      <div
-        aria-live="polite"
-        className={`mx-auto mt-3 flex max-w-[1440px] flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
-          loadError || saveError
-            ? "bg-red-50 text-red-800"
-            : "bg-white/70 text-stone-500"
-        }`}
-        role={loadError || saveError ? "alert" : "status"}
-      >
-        {isLoadingBooks ? (
-          <span>Connecting to your Solid Pod...</span>
-        ) : loadError ? (
-          <span>Could not read the book list from your Pod.</span>
-        ) : saveError ? (
-          <>
-            <span>Could not save your book list to the Pod: {saveError}</span>
-            <button
-              className="shrink-0 font-semibold underline underline-offset-2"
-              onClick={retrySave}
-              type="button"
-            >
-              Retry save
-            </button>
-          </>
-        ) : saveStatus === "saving" ? (
-          <span>Saving books to your Solid Pod...</span>
-        ) : (
-          <>
-            <span>Books are stored in your Solid Pod.</span>
-            {documentUrl && (
-              <a
-                className="font-semibold text-rose-700 underline underline-offset-2 hover:text-rose-900"
-                href={documentUrl}
-                rel="noreferrer"
-                target="_blank"
+      {(isLoadingBooks ||
+        loadError ||
+        saveError ||
+        saveStatus === "saving") && (
+        <div
+          aria-live="polite"
+          className={`mx-auto mt-3 flex max-w-[1440px] flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${
+            loadError || saveError
+              ? "bg-red-50 text-red-800"
+              : "bg-white/70 text-stone-500"
+          }`}
+          role={loadError || saveError ? "alert" : "status"}
+        >
+          {isLoadingBooks ? (
+            <span>Connecting to your Solid Pod...</span>
+          ) : loadError ? (
+            <span>Could not read the book list from your Pod.</span>
+          ) : saveError ? (
+            <>
+              <span>Could not save your book list to the Pod: {saveError}</span>
+              <button
+                className="shrink-0 font-semibold underline underline-offset-2"
+                onClick={retrySave}
+                type="button"
               >
-                View Pod data
-              </a>
-            )}
-          </>
-        )}
-      </div>
+                Retry save
+              </button>
+            </>
+          ) : (
+            <span>Saving the books</span>
+          )}
+        </div>
+      )}
 
       <section
         aria-labelledby="dashboard-title"
