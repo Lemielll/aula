@@ -1,7 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import forumIndexHandler from "./api/forum-index.js";
-import usersHandler from "./api/users.js";
 
 function mountJsonApiRoute(server, route, handler) {
   server.middlewares.use(route, (req, res, next) => {
@@ -18,7 +17,6 @@ function aulaDevApiPlugin() {
     name: "aula-dev-api",
     configureServer(server) {
       mountJsonApiRoute(server, "/api/forum-index", forumIndexHandler);
-      mountJsonApiRoute(server, "/api/users", usersHandler);
     },
   };
 }

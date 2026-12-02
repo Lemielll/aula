@@ -331,7 +331,6 @@ export default function Dashboard({ webId, onLogout }) {
         ) : view === "people" ? (
           <PeopleView
             booksDocumentUrl={booksDocumentUrl}
-            currentWebId={webId}
             peopleState={peopleState}
           />
         ) : (

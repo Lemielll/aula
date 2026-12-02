@@ -1,7 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import {
   BookOpen,
-  Check,
   ExternalLink,
   Globe,
   Lock,
@@ -37,13 +36,11 @@ function PersonAvatar({ person }) {
 }
 
 export default function PeopleView({
-  currentWebId,
   booksDocumentUrl,
   peopleState,
 }) {
   const {
     followedPeople,
-    directoryUsers,
     followsDocUrl,
     isLoading,
     loadError,
@@ -58,30 +55,12 @@ export default function PeopleView({
     unfollowPerson,
     loadBookshelfForPerson,
     toggleOwnBooksPublicRead,
-    refreshDirectory,
     retryLoad,
   } = peopleState;
 
   const [webIdInput, setWebIdInput] = useState("");
   const [isFollowing, setIsFollowing] = useState(false);
   const [followError, setFollowError] = useState(null);
-  const [directoryFilter, setDirectoryFilter] = useState("");
-
-  const followedSet = useMemo(
-    () => new Set(followedPeople.map((person) => person.webId)),
-    [followedPeople],
-  );
-
-  const discoverableUsers = useMemo(() => {
-    const q = directoryFilter.trim().toLowerCase();
-    return directoryUsers.filter((user) => {
-      if (user.webId === currentWebId) return false;
-      if (!q) return true;
-      return `${user.name || ""} ${user.webId || ""}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [currentWebId, directoryFilter, directoryUsers]);
 
   async function handleFollowSubmit(event) {
     event.preventDefault();
@@ -103,22 +82,6 @@ export default function PeopleView({
     }
   }
 
-  async function handleQuickFollow(targetWebId) {
-    setFollowError(null);
-    setIsFollowing(true);
-    try {
-      await followByWebId(targetWebId);
-    } catch (error) {
-      setFollowError(
-        error instanceof Error
-          ? error.message
-          : "Gagal mengikuti pengguna tersebut.",
-      );
-    } finally {
-      setIsFollowing(false);
-    }
-  }
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -128,8 +91,7 @@ export default function PeopleView({
             Jejaring Pembaca &amp; Rak Buku
           </h1>
           <p className="mt-1 text-xs text-stone-500">
-            Follow pengguna via Solid WebID (disimpan sebagai triples di{" "}
-            <code>aula/follows/people.ttl</code>) dan lihat isi rak buku mereka langsung dari Pod target.
+            Follow pengguna via Solid WebID dan lihat isi rak buku mereka.
           </p>
         </div>
 
@@ -182,7 +144,7 @@ export default function PeopleView({
               className="w-full rounded-lg border border-stone-200 bg-white py-2 pl-9 pr-3 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none disabled:bg-stone-100"
               disabled={isFollowing}
               onChange={(event) => setWebIdInput(event.target.value)}
-              placeholder="Masukkan Solid WebID pengguna untuk di-follow (cth: https://budi.solidcommunity.net/profile/card#me)..."
+              placeholder="Masukkan Solid WebID pengguna untuk di-follow (cth: https://budi.solidcommunity.net/profile/card#me)"
               type="url"
               value={webIdInput}
             />
@@ -203,75 +165,6 @@ export default function PeopleView({
           </p>
         )}
 
-        {/* Directory Discovery */}
-        {directoryUsers.length > 0 && (
-          <div className="border-t border-stone-100 pt-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-stone-600">
-                Pembaca Terdaftar di Aula ({discoverableUsers.length}):
-              </span>
-              <div className="flex items-center gap-1.5">
-                <input
-                  className="w-48 rounded-md border border-stone-200 px-2.5 py-1 text-[11px] text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none"
-                  onChange={(event) => setDirectoryFilter(event.target.value)}
-                  placeholder="Cari nama atau WebID..."
-                  type="search"
-                  value={directoryFilter}
-                />
-                <button
-                  aria-label="Muat ulang direktori pembaca"
-                  className="grid size-7 place-items-center rounded-md border border-stone-200 text-stone-500 hover:bg-stone-50"
-                  onClick={refreshDirectory}
-                  type="button"
-                >
-                  <RefreshCw className="size-3" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {discoverableUsers.map((user) => {
-                const isAlreadyFollowed = followedSet.has(user.webId);
-                return (
-                  <div
-                    key={user.webId}
-                    className="flex items-center gap-2 rounded-lg border border-stone-200 bg-stone-50/70 px-2.5 py-1.5 text-xs"
-                  >
-                    <PersonAvatar person={user} />
-                    <div className="min-w-0 max-w-[170px]">
-                      <p className="m-0 truncate text-[11px] font-semibold text-stone-800">
-                        {user.name}
-                      </p>
-                      <p className="m-0 truncate font-mono text-[9px] text-stone-400">
-                        {user.webId}
-                      </p>
-                    </div>
-                    {isAlreadyFollowed ? (
-                      <button
-                        className="ml-1 flex items-center gap-1 rounded bg-stone-200/70 px-2 py-1 text-[10px] font-semibold text-stone-600 hover:bg-stone-200"
-                        onClick={() => loadBookshelfForPerson(user.webId)}
-                        type="button"
-                      >
-                        <Check className="size-3" />
-                        <span>Lihat Rak</span>
-                      </button>
-                    ) : (
-                      <button
-                        className="ml-1 flex items-center gap-1 rounded bg-rose-100 px-2 py-1 text-[10px] font-semibold text-rose-800 hover:bg-rose-200 disabled:opacity-50"
-                        disabled={isFollowing}
-                        onClick={() => handleQuickFollow(user.webId)}
-                        type="button"
-                      >
-                        <UserPlus className="size-3" />
-                        <span>Follow</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Main Master-Detail Content */}
@@ -412,7 +305,7 @@ export default function PeopleView({
 
                 {targetBookshelf.accessDenied ? (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                    Rak buku pengguna ini bersifat privat (<code>403 / 401</code>). Pemilik Pod perlu mengaktifkan izin baca publik pada <code>aula/books.ttl</code> (lewat tombol <strong>Rak Buku Anda: Publik</strong> di dashboard mereka).
+                    Rak buku pengguna ini bersifat privat.
                   </div>
                 ) : targetBookshelf.notFound ||
                   targetBookshelf.books.length === 0 ? (

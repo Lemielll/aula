@@ -12,8 +12,6 @@ import {
   saveFollowedPeopleToPod,
 } from "../services/solidPeople.js";
 
-const USERS_DIRECTORY_ENDPOINT = "/api/users";
-
 function getAuthenticatedSession(webId) {
   const session = getDefaultSession();
   if (!session.info.isLoggedIn || session.info.webId !== webId) {
@@ -24,34 +22,8 @@ function getAuthenticatedSession(webId) {
   return session;
 }
 
-async function fetchDirectoryUsers(query = "", fetchImpl = fetch) {
-  const url = query
-    ? `${USERS_DIRECTORY_ENDPOINT}?q=${encodeURIComponent(query)}`
-    : USERS_DIRECTORY_ENDPOINT;
-  const response = await fetchImpl(url, {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`Reader directory failed (HTTP ${response.status}).`);
-  }
-  const payload = await response.json();
-  return payload.users || [];
-}
-
-async function registerCurrentUserInDirectory(profile, fetchImpl = fetch) {
-  await fetchImpl(USERS_DIRECTORY_ENDPOINT, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(profile),
-  });
-}
-
 export function usePodPeople(webId, booksDocumentUrl) {
   const [followedPeople, setFollowedPeople] = useState([]);
-  const [directoryUsers, setDirectoryUsers] = useState([]);
   const [followsDocUrl, setFollowsDocUrl] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -82,24 +54,16 @@ export function usePodPeople(webId, booksDocumentUrl) {
         const session = getAuthenticatedSession(webId);
         const podFetch = session.fetch.bind(session);
 
-        const [podFollowsResult, directoryList] = await Promise.all([
-          loadFollowedPeopleFromPod(webId, podFetch),
-          fetchDirectoryUsers().catch(() => []),
-        ]);
+        const podFollowsResult = await loadFollowedPeopleFromPod(
+          webId,
+          podFetch,
+        );
 
         if (!active) return;
 
         skipInitialSave.current = true;
         setFollowedPeople(podFollowsResult.followedPeople);
         setFollowsDocUrl(podFollowsResult.documentUrl);
-        setDirectoryUsers(
-          directoryList.filter((user) => user.webId !== webId),
-        );
-
-        // Best-effort self-registration so peers can discover this WebID by name
-        resolveTargetProfile(webId, podFetch)
-          .then((profile) => registerCurrentUserInDirectory(profile))
-          .catch(() => undefined);
       } catch (error) {
         if (active) {
           setLoadError(
@@ -283,18 +247,8 @@ export function usePodPeople(webId, booksDocumentUrl) {
     }
   }, [booksDocumentUrl, booksPublicRead, webId]);
 
-  const refreshDirectory = useCallback(async () => {
-    try {
-      const users = await fetchDirectoryUsers();
-      setDirectoryUsers(users.filter((user) => user.webId !== webId));
-    } catch {
-      // Keep existing list on transient directory error
-    }
-  }, [webId]);
-
   return {
     followedPeople,
-    directoryUsers,
     followsDocUrl,
     isLoading,
     loadError,
@@ -309,7 +263,6 @@ export function usePodPeople(webId, booksDocumentUrl) {
     unfollowPerson,
     loadBookshelfForPerson,
     toggleOwnBooksPublicRead,
-    refreshDirectory,
     retryLoad: () => setLoadAttempt((attempt) => attempt + 1),
   };
 }

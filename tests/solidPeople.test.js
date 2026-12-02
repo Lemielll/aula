@@ -1,10 +1,5 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
-import { createPeopleDirectoryStore } from "../api/_peopleStore.js";
-import { createUsersHandler } from "../api/users.js";
 import { createBooksDataset } from "../src/services/solidBooks.js";
 import {
   createFollowedPeopleDataset,
@@ -145,48 +140,4 @@ test("fetches a followed user's bookshelf from their Solid Pod", async () => {
   assert.equal(result.profile.name, "Budi");
   assert.equal(result.books.length, 1);
   assert.equal(result.books[0].title, "Fantastic Mr. Fox");
-});
-
-test("reader directory registers and searches users by name or WebID", async () => {
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "aula-users-"));
-  const store = createPeopleDirectoryStore({
-    filePath: path.join(tempDir, "users.json"),
-    redis: null,
-  });
-  const handler = createUsersHandler(store);
-
-  const postReq = {
-    method: "POST",
-    url: "/api/users",
-    body: {
-      webId: "https://citra.example/profile/card#me",
-      name: "Citra Lestari",
-    },
-  };
-  let status = 200;
-  let body = "";
-  const makeRes = () => ({
-    setHeader() {},
-    status(c) {
-      status = c;
-      return this;
-    },
-    json(p) {
-      body = JSON.stringify(p);
-    },
-    end(b) {
-      body = b;
-    },
-  });
-
-  await handler(postReq, makeRes());
-  assert.equal(status, 201);
-
-  await handler({ method: "GET", url: "/api/users?q=citra" }, makeRes());
-  assert.equal(status, 200);
-  const parsed = JSON.parse(body);
-  assert.equal(parsed.users.length, 1);
-  assert.equal(parsed.users[0].webId, "https://citra.example/profile/card#me");
-
-  await fs.rm(tempDir, { recursive: true, force: true });
 });

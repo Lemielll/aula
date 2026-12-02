@@ -35,13 +35,14 @@ browser-only book storage.
   and queries `/api/forum-index` for matching forums.
 - Followed forums are stored in the user's Solid Pod at
   `aula/follows/forums.ttl`.
-- Following other readers is stored in the user's Solid Pod at
+- There is no public reader directory. Users connect only by entering a Solid
+  WebID; followed readers are stored in the user's Solid Pod at
   `aula/follows/people.ttl` (`<myWebID> aula:follows <targetWebID>`), and
   readers can inspect followed users' `aula/books.ttl` bookshelves directly.
-- For persistent production hosting of `/api/forum-index` and `/api/users` on
-  Vercel, configure either Upstash/Vercel KV (`KV_REST_API_URL` +
+- For persistent production hosting of `/api/forum-index` on Vercel, configure
+  either Upstash/Vercel KV (`KV_REST_API_URL` +
   `KV_REST_API_TOKEN`) or Supabase (`SUPABASE_URL` +
-  `SUPABASE_SERVICE_ROLE_KEY`). Locally, `vite` stores them under `data/`.
+  `SUPABASE_SERVICE_ROLE_KEY`). Locally, `vite` stores the index under `data/`.
 
 The Solid account must have a linked Pod and grant the app permission to read
 and write the `aula` container. Pod storage is tied to the signed-in WebID.

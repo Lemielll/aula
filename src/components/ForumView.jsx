@@ -190,7 +190,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
             Forum Diskusi Literatur
           </h1>
           <p className="mt-1 text-xs text-stone-500">
-            Cari forum dengan ISBN (ditukar ke Open Library WorkID lalu dicocokkan ke Indeks Forum). Data forum tersimpan di Solid Pod pembuat.
+            Cari forum dengan ISBN.
           </p>
         </div>
 
@@ -233,7 +233,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
               className="w-full rounded-lg border border-stone-200 bg-white py-2 pl-9 pr-8 text-xs text-stone-800 placeholder:text-stone-400 focus:border-rose-400 focus:outline-none"
               disabled={isSearchingIsbn}
               onChange={(event) => setIsbnQuery(event.target.value)}
-              placeholder="Masukkan ISBN-10 / ISBN-13 untuk cari forum via WorkID (cth: 9780140328721)..."
+              placeholder="Masukkan ISBN-10 / ISBN-13"
               type="text"
               value={isbnQuery}
             />
@@ -288,7 +288,7 @@ export default function ForumView({ currentWebId, books = [], forumState }) {
                   >
                     {isbnSearchResult.book.workId}
                   </a>{" "}
-                  · Ditemukan {visibleForums.length} forum di Indeks Forum
+                  · Ditemukan {visibleForums.length} forum
                 </p>
               </div>
             </div>
